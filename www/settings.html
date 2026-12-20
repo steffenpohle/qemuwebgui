@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Settings - QEMU Management</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="helperfunctions.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body>
+    <div id="menu" class="navbar"></div>
+
+    <main class="settings-page">
+        <h1>Settings</h1>
+        <table id="settings-table">
+            <thead>
+                <tr><th scope="col">Setting</th><th scope="col">Value</th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        <p class="empty-state">Debug logging changes apply immediately and are not saved to the configuration file.</p>
+        <div id="settings-status" role="status" aria-live="polite">Loading settings…</div>
+        <section class="window" aria-labelledby="ssh-key-heading">
+            <div class="windowHead" id="ssh-key-heading">SSH public key</div>
+            <div class="windowClient">
+                <p>Add this public key to the remote account used by SSH tunnel plugs.</p>
+                <label for="ssh-key-public">Public key</label>
+                <textarea id="ssh-key-public" class="ssh-key-public" rows="3" readonly></textarea>
+                <div id="ssh-key-status" class="status-text" role="status" aria-live="polite">
+                    Loading SSH public key…
+                </div>
+            </div>
+        </section>
+        <section id="ssh-host-keys" class="window" aria-labelledby="ssh-host-keys-heading">
+            <div class="windowHead" id="ssh-host-keys-heading">Trusted SSH server host keys</div>
+            <div class="windowClient">
+                <p>
+                    SSH tunnel plugs verify the server against this app-specific list.
+                    Copy the server's public host key from a trusted source, such as its
+                    console (for example, <code>/etc/ssh/ssh_host_ed25519_key.pub</code>).
+                    You can fetch the key below, but fetching does not verify it.
+                    Compare it with a copy of the server key obtained through a
+                    trusted channel before adding it.
+                    The host and port must match the SSH tunnel configuration.
+                </p>
+                <form id="ssh-host-key-form">
+                    <div class="form-grid">
+                        <label for="ssh-host-name">Remote host
+                            <input id="ssh-host-name" type="text" required>
+                        </label>
+                        <label for="ssh-host-port">SSH port
+                            <input id="ssh-host-port" type="number" min="1" max="65535"
+                                   value="22" required>
+                        </label>
+                        <label class="form-wide" for="ssh-host-public-key">Server public host key
+                            <textarea id="ssh-host-public-key" rows="3" required></textarea>
+                        </label>
+                    </div>
+                    <div class="form-actions">
+                        <button id="ssh-host-key-fetch" type="button">Fetch from host</button>
+                        <a id="ssh-host-key-download" hidden
+                           download="ssh-host-ed25519.pub">Download fetched key</a>
+                        <button id="ssh-host-key-submit" type="submit">Trust host key</button>
+                    </div>
+                </form>
+                <div id="ssh-host-key-status" class="status-text" role="status"
+                     aria-live="polite"></div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        function loadSettings() {
+            const status = document.getElementById("settings-status");
+            const tableBody = document.querySelector("#settings-table tbody");
+
+            $.ajax({
+                type: "POST",
+                url: "get/settings",
+                data: JSON.stringify({}),
+                contentType: "application/json",
+                dataType: "json",
+                success: function(settings) {
+                    tableBody.replaceChildren();
+                    Object.keys(settings).forEach(function(key) {
+                        const row = tableBody.insertRow();
+                        row.insertCell().textContent = key === "debug"
+                            ? "Debug logging" : key;
+                        const valueCell = row.insertCell();
+                        if (key === "debug") {
+                            const label = document.createElement("label");
+                            const checkbox = document.createElement("input");
+                            checkbox.type = "checkbox";
+                            checkbox.checked = Number(settings[key]) === 1;
+                            checkbox.setAttribute("aria-label", "Enable debug logging");
+                            label.appendChild(checkbox);
+                            label.appendChild(document.createTextNode(" Enabled"));
+                            valueCell.appendChild(label);
+                            checkbox.addEventListener("change", function() {
+                                const previousValue = !checkbox.checked;
+                                checkbox.disabled = true;
+                                status.textContent = "Updating runtime debug logging...";
+                                $.ajax({
+                                    type: "POST",
+                                    url: "set/debug",
+                                    data: JSON.stringify({
+                                        enabled: checkbox.checked ? 1 : 0
+                                    }),
+                                    contentType: "application/json",
+                                    dataType: "json",
+                                    success: function(response) {
+                                        if (!response || response.result !== "success") {
+                                            checkbox.checked = previousValue;
+                                            status.textContent = response && response.message
+                                                ? response.message
+                                                : "Could not update debug logging.";
+                                            return;
+                                        }
+                                        status.textContent = "Debug logging " +
+                                            (checkbox.checked ? "enabled" : "disabled") +
+                                            " for this run.";
+                                    },
+                                    error: function() {
+                                        checkbox.checked = previousValue;
+                                        status.textContent =
+                                            "Could not update debug logging.";
+                                    },
+                                    complete: function() {
+                                        checkbox.disabled = false;
+                                    }
+                                });
+                            });
+                            return;
+                        }
+
+                        let value = settings[key];
+                        if (value !== null && typeof value === "object") {
+                            value = JSON.stringify(value);
+                        } else if (value == null) {
+                            value = "";
+                        } else {
+                            value = String(value);
+                        }
+
+                        valueCell.textContent = value;
+                    });
+                    status.textContent = "";
+                },
+                error: function() {
+                    status.textContent = "Could not load settings.";
+                }
+            });
+        }
+
+        function loadSshPublicKey() {
+            const keyField = document.getElementById("ssh-key-public");
+            const status = document.getElementById("ssh-key-status");
+
+            $.ajax({
+                type: "POST",
+                url: "get/sshkey",
+                data: JSON.stringify({}),
+                contentType: "application/json",
+                dataType: "json",
+                success: function(response) {
+                    if (!response || response.result === "error" || !response.available) {
+                        status.textContent = "SSH public key is not available.";
+                        return;
+                    }
+                    keyField.value = response.public_key || "";
+                    status.textContent = keyField.value
+                        ? ""
+                        : "SSH public key is not available.";
+                },
+                error: function() {
+                    status.textContent = "Could not load the SSH public key.";
+                }
+            });
+        }
+
+        let fetchedHostKeyUrl = "";
+
+        document.getElementById("ssh-host-key-fetch").addEventListener("click", function() {
+            const host = document.getElementById("ssh-host-name").value.trim();
+            const port = Number(document.getElementById("ssh-host-port").value);
+            const keyField = document.getElementById("ssh-host-public-key");
+            const status = document.getElementById("ssh-host-key-status");
+            const fetchButton = document.getElementById("ssh-host-key-fetch");
+            const trustButton = document.getElementById("ssh-host-key-submit");
+            const downloadLink = document.getElementById("ssh-host-key-download");
+            if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+                status.textContent = "Enter a valid SSH host and port first.";
+                status.className = "status-text status-error";
+                return;
+            }
+
+            if (fetchedHostKeyUrl) URL.revokeObjectURL(fetchedHostKeyUrl);
+            fetchedHostKeyUrl = "";
+            downloadLink.hidden = true;
+            fetchButton.disabled = true;
+            trustButton.disabled = true;
+            status.textContent = "Fetching the ED25519 host key…";
+            status.className = "status-text";
+
+            $.ajax({
+                type: "POST",
+                url: "get/sshhostkey",
+                data: JSON.stringify({ host: host, port: port }),
+                contentType: "application/json",
+                dataType: "json",
+                success: function(response) {
+                    if (!response || response.result !== "success" ||
+                        !response.public_key) {
+                        status.textContent = response && response.message
+                            ? response.message
+                            : "Could not fetch the SSH host key.";
+                        status.className = "status-text status-error";
+                        return;
+                    }
+                    keyField.value = response.public_key;
+                    fetchedHostKeyUrl = URL.createObjectURL(new Blob(
+                        [response.public_key + "\n"], { type: "text/plain" }));
+                    downloadLink.href = fetchedHostKeyUrl;
+                    downloadLink.hidden = false;
+                    status.textContent =
+                        "Fetched, not trusted. Compare it with a trusted copy of the server key before adding it.";
+                },
+                error: function() {
+                    status.textContent = "Could not contact the server.";
+                    status.className = "status-text status-error";
+                },
+                complete: function() {
+                    fetchButton.disabled = false;
+                    trustButton.disabled = false;
+                }
+            });
+        });
+
+        document.getElementById("ssh-host-key-form").addEventListener("submit", function(event) {
+            event.preventDefault();
+            const host = document.getElementById("ssh-host-name").value.trim();
+            const port = Number(document.getElementById("ssh-host-port").value);
+            const publicKey = document.getElementById("ssh-host-public-key").value.trim();
+            const status = document.getElementById("ssh-host-key-status");
+            const submit = document.getElementById("ssh-host-key-submit");
+            status.textContent = "Adding trusted SSH host key…";
+            status.className = "status-text";
+            submit.disabled = true;
+
+            $.ajax({
+                type: "POST",
+                url: "add/sshhostkey",
+                data: JSON.stringify({
+                    host: host,
+                    port: port,
+                    public_key: publicKey
+                }),
+                contentType: "application/json",
+                dataType: "json",
+                success: function(response) {
+                    if (!response || response.result !== "success") {
+                        status.textContent = response && response.message
+                            ? response.message
+                            : "Could not add the SSH host key.";
+                        status.className = "status-text status-error";
+                        return;
+                    }
+                    status.textContent = "Trusted SSH host key saved for " + host + ":" + port + ".";
+                    document.getElementById("ssh-host-public-key").value = "";
+                },
+                error: function() {
+                    status.textContent = "Could not contact the server.";
+                    status.className = "status-text status-error";
+                },
+                complete: function() {
+                    submit.disabled = false;
+                }
+            });
+        });
+
+        loadMenu();
+        loadSettings();
+        loadSshPublicKey();
+    </script>
+</body>
+</html>

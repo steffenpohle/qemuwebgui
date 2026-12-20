@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Initial setup</title>
+    <link rel="stylesheet" href="default.css">
+    <style>
+        body {
+            display: grid;
+            min-height: 100vh;
+            place-items: center;
+            padding: 24px;
+        }
+        main {
+            width: min(100%, 440px);
+            padding: 24px;
+            background: var(--surface-color);
+            border: 1px solid var(--window-border-color);
+            border-radius: 10px;
+        }
+        label {
+            display: block;
+            margin: 16px 0 6px;
+        }
+        input {
+            width: 100%;
+        }
+        #setup-error {
+            min-height: 1.5em;
+            margin-top: 12px;
+            color: #f0a3a3;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Initial setup</h1>
+        <p>Create a password for the initial <strong>admin</strong> account to continue.</p>
+        <form id="setup-form">
+            <label for="setup-password">Password (at least 8 characters)</label>
+            <input id="setup-password" type="password" minlength="8" autocomplete="new-password" required>
+            <label for="setup-confirm">Confirm password</label>
+            <input id="setup-confirm" type="password" minlength="8" autocomplete="new-password" required>
+            <p id="setup-error" role="alert" aria-live="assertive"></p>
+            <button id="setup-submit" type="submit">Set password</button>
+        </form>
+    </main>
+    <script>
+        document.getElementById("setup-form").addEventListener("submit", function (event) {
+            event.preventDefault();
+            var password = document.getElementById("setup-password").value;
+            var error = document.getElementById("setup-error");
+            var button = document.getElementById("setup-submit");
+
+            error.textContent = "";
+            if (password !== document.getElementById("setup-confirm").value) {
+                error.textContent = "The passwords do not match.";
+                return;
+            }
+
+            button.disabled = true;
+            fetch("/setup", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password: password })
+            }).then(function (response) {
+                if (!response.ok) throw new Error("Setup request failed.");
+                return response.json();
+            }).then(function (result) {
+                if (result.result !== "success") {
+                    error.textContent = "Setup failed. A user may already exist, or the password is too short.";
+                    button.disabled = false;
+                    return;
+                }
+                window.location.href = "/login.html";
+            }).catch(function () {
+                error.textContent = "Unable to contact the server. Please try again.";
+                button.disabled = false;
+            });
+        });
+    </script>
+</body>
+</html>

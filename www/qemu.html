@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QEMU virtual machines</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="helperfunctions.js"></script>
+    <script src="qemu.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body>
+    <div id="menu" class="navbar"></div>
+    <main class="management-page">
+        <h1>QEMU virtual machines</h1>
+        <div class="page-actions">
+            <button id="qemu-add" type="button">New virtual machine</button>
+            <button id="qemu-reload" type="button">Reload</button>
+        </div>
+        <section class="window" aria-labelledby="qemu-list-heading">
+            <div class="windowHead" id="qemu-list-heading">Configured virtual machines</div>
+            <div class="windowClient">
+                <div id="qemu-list" class="switch-list" aria-live="polite"></div>
+                <div id="qemu-status" class="status-text" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+
+        <section id="qemu-detail" class="window" hidden aria-labelledby="qemu-detail-heading">
+            <div class="windowHead switch-detail-head">
+                <span id="qemu-detail-heading">Virtual machine status</span>
+                <div class="detail-actions">
+                    <button id="qemu-edit" type="button">Edit</button>
+                    <button id="qemu-start" type="button">Start</button>
+                    <button id="qemu-stop" type="button">Stop</button>
+                    <button id="qemu-delete" type="button">Delete</button>
+                    <button id="qemu-close-detail" type="button">Close</button>
+                </div>
+            </div>
+            <div class="windowClient">
+                <p>Status: <span id="qemu-machine-status"></span></p>
+                <p>Exit code: <span id="qemu-exit-code"></span></p>
+                <p>System: <span id="qemu-system-summary"></span></p>
+                <p>Resources: <span id="qemu-resource-summary"></span></p>
+                <p>Automatic restarts: <span id="qemu-restart-summary"></span></p>
+                <p>Network: <span id="qemu-network-summary"></span></p>
+                <p>Disks: <span id="qemu-disk-summary"></span></p>
+                <p>Display: <span id="qemu-display-summary"></span></p>
+                <div id="qemu-command-line"></div>
+                <div id="qemu-output" class="output-grid"></div>
+            </div>
+        </section>
+
+        <section id="qemu-editor" class="window" hidden aria-labelledby="qemu-editor-heading">
+            <div class="windowHead" id="qemu-editor-heading">Virtual machine configuration</div>
+            <div class="windowClient">
+                <form id="qemu-form">
+                    <input id="qemu-original-name" type="hidden">
+                    <div class="form-grid">
+                        <label for="qemu-name">Name
+                            <input id="qemu-name" type="text" required maxlength="128">
+                        </label>
+                        <label for="qemu-architecture">Target architecture
+                            <select id="qemu-architecture">
+                                <option value="x86_64">x86_64</option>
+                                <option value="aarch64">ARM 64-bit (aarch64)</option>
+                            </select>
+                        </label>
+                        <label for="qemu-cores">Number of cores
+                            <input id="qemu-cores" type="number" min="1" max="256" step="1" required>
+                        </label>
+                        <label for="qemu-memory">Memory
+                            <select id="qemu-memory" required>
+                                <option value="1024">1 GB</option>
+                                <option value="2048">2 GB</option>
+                                <option value="4096">4 GB</option>
+                                <option value="8192">8 GB</option>
+                            </select>
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="qemu-kvm-enabled" type="checkbox">
+                            Enable KVM acceleration
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="qemu-start-on-application-start" type="checkbox">
+                            Start this VM on application start
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="qemu-keep-running-on-exit" type="checkbox">
+                            Keep this VM running after management stops (reattach on restart)
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="qemu-restart-on-failure" type="checkbox">
+                            Restart this VM after failure (up to five times)
+                        </label>
+                        <label for="qemu-display">Display
+                            <select id="qemu-display">
+                                <option value="vnc-local">VNC (localhost)</option>
+                                <option value="vnc-remote-password">VNC (remote, password)</option>
+                                <option value="vnc-remote-open">VNC (remote, open to everyone)</option>
+                                <option value="none">None</option>
+                            </select>
+                        </label>
+                        <label id="qemu-vnc-port-field" for="qemu-vnc-port" hidden>
+                            VNC port (5900-5999)
+                            <input id="qemu-vnc-port" type="number" min="5900" max="5999" step="1" required>
+                        </label>
+                        <label id="qemu-vnc-password-field" for="qemu-vnc-password" hidden>
+                            VNC password (1-8 printable ASCII characters)
+                            <input id="qemu-vnc-password" type="password" maxlength="8"
+                                   autocomplete="new-password" pattern="[ -~]{1,8}">
+                            <small id="qemu-vnc-password-hint"></small>
+                        </label>
+                        <p id="qemu-vnc-warning" class="status-text" hidden></p>
+                    </div>
+                    <div class="plug-editor-heading">
+                        <h3>Network interfaces</h3>
+                        <button id="qemu-add-network" type="button">Add interface</button>
+                    </div>
+                    <div id="qemu-network-editor"></div>
+                    <div class="plug-editor-heading">
+                        <h3>Disk drives</h3>
+                        <button id="qemu-add-disk" type="button">Add disk</button>
+                    </div>
+                    <div id="qemu-disk-editor"></div>
+                    <datalist id="qemu-disk-size-presets">
+                        <option value="512M"></option>
+                        <option value="1G"></option>
+                        <option value="4G"></option>
+                        <option value="16G"></option>
+                        <option value="32G"></option>
+                    </datalist>
+                    <div class="form-actions">
+                        <button id="qemu-cancel" type="button">Cancel</button>
+                        <button type="submit">Save configuration</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

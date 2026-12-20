@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Disks</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="helperfunctions.js"></script>
+    <script src="disk.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body>
+    <div id="menu" class="navbar"></div>
+    <main class="management-page disk-management-page">
+        <h1>Disks</h1>
+        <div class="page-actions">
+            <button id="disk-reload" type="button">Reload</button>
+        </div>
+        <section class="window" aria-labelledby="disk-list-heading">
+            <div class="windowHead" id="disk-list-heading">Disk images</div>
+            <div class="windowClient">
+                <p class="empty-state">The size shown is allocated file space. Resizing sets virtual capacity and only supports increasing it.</p>
+                <div id="disk-list"></div>
+                <div id="disk-status" class="status-text" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+    </main>
+    <dialog id="disk-name-dialog" aria-labelledby="disk-name-heading">
+        <form id="disk-name-form">
+            <h2 id="disk-name-heading"></h2>
+            <p id="disk-name-description"></p>
+            <label for="disk-name-input">Disk image filename</label>
+            <input id="disk-name-input" type="text" required maxlength="255"
+                autocomplete="off">
+            <div class="form-actions">
+                <button id="disk-name-cancel" type="button">Cancel</button>
+                <button id="disk-name-submit" type="submit"></button>
+            </div>
+        </form>
+    </dialog>
+</body>
+</html>

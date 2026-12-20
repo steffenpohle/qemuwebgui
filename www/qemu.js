@@ -1,0 +1,1097 @@
+var qemuMachines = [];
+var qemuSwitches = [];
+var qemuDiskImages = [];
+var qemuIsoImages = [];
+var qemuSelectedName = "";
+var qemuImagesToDelete = [];
+var qemuSaveInProgress = false;
+var qemuCreateNewDiskValue = "__create_new_disk__";
+
+function qemuSetStatus(message, isError) {
+    var status = document.getElementById("qemu-status");
+    if (!status) return;
+    status.textContent = message;
+    status.className = "status-text" + (isError ? " status-error" : "");
+}
+
+function qemuRequest(url, data, onSuccess, onFailure) {
+    $.ajax({
+        type: "POST",
+        url: url,
+        data: JSON.stringify(data || {}),
+        contentType: "application/json",
+        dataType: "json",
+        success: function(response) {
+            if (!response || response.result === "error") {
+                qemuSetStatus(response && response.message
+                    ? response.message : "The QEMU operation failed.", true);
+                if (onFailure) onFailure();
+                return;
+            }
+            if (onSuccess) onSuccess(response);
+        },
+        error: function() {
+            qemuSetStatus("Could not contact the server.", true);
+            if (onFailure) onFailure();
+        }
+    });
+}
+
+function qemuFind(name) {
+    return qemuMachines.find(function(machine) { return machine.name === name; }) || null;
+}
+
+function qemuArchitecture(config) {
+    if (config.architecture) return config.architecture;
+    var match = /(?:^|\/)qemu-system-([A-Za-z0-9_-]+)$/.exec(config.cmd || "");
+    return match ? match[1] : "x86_64";
+}
+
+function qemuLoad(preserveStatus, loadImages) {
+    qemuRequest("get/qemu", {}, function(response) {
+        qemuMachines = Array.isArray(response.machines) ? response.machines : [];
+        qemuRenderList();
+        if (qemuSelectedName) {
+            var selected = qemuFind(qemuSelectedName);
+            if (selected) qemuShowDetails(selected);
+            else qemuHideDetails();
+        }
+        function finishLoad(vdeError) {
+            if (!loadImages) {
+                if (!preserveStatus) {
+                    qemuSetStatus(vdeError || "", !!vdeError);
+                }
+                return;
+            }
+            qemuRequest("get/qemu/images", {}, function(imageResponse) {
+                qemuDiskImages = Array.isArray(imageResponse.disk_images)
+                    ? imageResponse.disk_images : [];
+                qemuIsoImages = Array.isArray(imageResponse.isos)
+                    ? imageResponse.isos : [];
+                if (!preserveStatus) qemuSetStatus(vdeError || "", !!vdeError);
+            }, function() {
+                qemuDiskImages = [];
+                qemuIsoImages = [];
+                if (!preserveStatus) {
+                    qemuSetStatus(vdeError || "Could not load disk and ISO images.", true);
+                }
+            });
+        }
+        qemuRequest("get/vdeswitch", {}, function(switchResponse) {
+            qemuSwitches = Array.isArray(switchResponse.switches)
+                ? switchResponse.switches : [];
+            finishLoad("");
+        }, function() {
+            qemuSwitches = [];
+            finishLoad("Could not load VDE switches.");
+        });
+    });
+}
+
+function qemuRenderList() {
+    var list = document.getElementById("qemu-list");
+    list.replaceChildren();
+    if (qemuMachines.length === 0) {
+        var empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "No virtual machines configured.";
+        list.appendChild(empty);
+        return;
+    }
+
+    qemuMachines.forEach(function(machine) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "switch-list-item";
+        button.setAttribute("aria-pressed",
+            machine.name === qemuSelectedName ? "true" : "false");
+
+        var name = document.createElement("span");
+        name.className = "switch-list-name";
+        name.textContent = machine.name;
+        var status = document.createElement("span");
+        status.className = "process-status" + (machine.running ? " is-running" : "");
+        status.textContent = machine.running ? "Running" : "Stopped";
+        button.appendChild(name);
+        button.appendChild(status);
+        button.addEventListener("click", function() {
+            qemuSelectedName = machine.name;
+            qemuRenderList();
+            qemuShowDetails(machine);
+        });
+        list.appendChild(button);
+    });
+}
+
+function qemuNetworkSummary(machineConfig) {
+    var interfaces = machineConfig.networkInterfaces || [];
+    if (interfaces.length === 0) return "None";
+    return interfaces.map(function(network) {
+        if (network.type === "vdeswitch") {
+            return "VDE: " + (network.switch_name || network.ifname || "unconfigured");
+        }
+        if (network.type === "user") return "User-mode NAT";
+        if (network.type === "custom" &&
+            (network.additional_args || "").match(/(?:^|\s)-(?:net none|nic none)(?:\s|$)/)) return "None";
+        return network.type || "Network";
+    }).join(", ");
+}
+
+function qemuShowDetails(machine) {
+    var config = machine.config || {};
+    document.getElementById("qemu-detail").hidden = false;
+    document.getElementById("qemu-detail-heading").textContent =
+        "Virtual machine: " + machine.name;
+    var status = document.getElementById("qemu-machine-status");
+    status.textContent = machine.running ? "Running" : "Stopped";
+    status.className = "process-status" + (machine.running ? " is-running" : "");
+    document.getElementById("qemu-exit-code").textContent =
+        machine.exitCode >= 0 ? machine.exitCode : "Not available";
+    document.getElementById("qemu-system-summary").textContent =
+        (config.architecture || "x86_64") +
+        (config.kvm_enabled ? " (KVM enabled)" : " (KVM disabled)");
+    document.getElementById("qemu-resource-summary").textContent =
+        (config.cores || "Not set") + " core(s), " +
+        (config.memory || "Not set") + " MB";
+    var restartCount = Number(machine.restartCount) || 0;
+    document.getElementById("qemu-restart-summary").textContent =
+        config.restart_on_failure
+            ? (!machine.running && restartCount >= 5
+                ? "Limit reached; manual start required (5/5)"
+                : restartCount + "/5 attempts")
+            : "Disabled";
+    document.getElementById("qemu-network-summary").textContent =
+        qemuNetworkSummary(config);
+    document.getElementById("qemu-disk-summary").textContent =
+        (config.diskImages || []).map(function(disk) {
+            return (disk.device === "cdrom" ? "CD-ROM: " : "Disk: ") +
+                (disk.name || disk.path || "No image");
+        }).join(", ") || "None";
+    document.getElementById("qemu-display-summary").textContent =
+        config.display === "none" ? "None" :
+            (config.display === "vnc"
+                ? (Number(config.vnc_remote)
+                    ? "VNC on all interfaces:" + (config.vnc_port || 5900) +
+                        (config.vnc_password_id ? " (password protected)" : " (open)")
+                    : "VNC on localhost:" + (config.vnc_port || 5900))
+                : "Configured");
+    document.getElementById("qemu-start").disabled = !!machine.running;
+    document.getElementById("qemu-stop").disabled = !machine.running;
+
+    var commandLine = document.getElementById("qemu-command-line");
+    commandLine.replaceChildren();
+    qemuAddOutput(commandLine, "QEMU command line", machine.commandLine);
+
+    var output = document.getElementById("qemu-output");
+    output.replaceChildren();
+    qemuAddOutput(output, "QEMU stdout", machine.stdout);
+    qemuAddOutput(output, "QEMU stderr", machine.stderr);
+}
+
+function qemuAddOutput(container, title, value) {
+    var panel = document.createElement("section");
+    panel.className = "output-panel";
+    var heading = document.createElement("h4");
+    heading.textContent = title;
+    var output = document.createElement("pre");
+    output.textContent = value || "";
+    output.setAttribute("aria-label", title);
+    panel.appendChild(heading);
+    panel.appendChild(output);
+    container.appendChild(panel);
+}
+
+function qemuHideDetails() {
+    qemuSelectedName = "";
+    document.getElementById("qemu-detail").hidden = true;
+    qemuRenderList();
+}
+
+function qemuCollectUsedMacAddresses(exceptName) {
+    var used = Object.create(null);
+    qemuMachines.forEach(function(machine) {
+        if (machine.name === exceptName || !machine.config) return;
+        (machine.config.networkInterfaces || []).forEach(function(network) {
+            if (typeof network.macAddress === "string" && network.macAddress) {
+                used[network.macAddress.toLowerCase()] = true;
+            }
+        });
+    });
+    return used;
+}
+
+function qemuNextMacAddress(used) {
+    for (var suffix = 1; suffix <= 0xffffff; ++suffix) {
+        var mac = "52:54:00:" +
+            ("0" + ((suffix >> 16) & 0xff).toString(16)).slice(-2) + ":" +
+            ("0" + ((suffix >> 8) & 0xff).toString(16)).slice(-2) + ":" +
+            ("0" + (suffix & 0xff).toString(16)).slice(-2);
+        if (!used[mac]) {
+            used[mac] = true;
+            return mac;
+        }
+    }
+    return "";
+}
+
+function qemuAssignMissingMacAddresses() {
+    var originalName = document.getElementById("qemu-original-name").value;
+    var used = qemuCollectUsedMacAddresses(originalName);
+    var rows = document.querySelectorAll(
+        "#qemu-network-editor .qemu-network-row");
+    Array.prototype.forEach.call(rows, function(row) {
+        var mac = row.querySelector(".qemu-network-mac").value.trim().toLowerCase();
+        if (mac) used[mac] = true;
+    });
+    Array.prototype.forEach.call(rows, function(row) {
+        if (row.querySelector(".qemu-network-type").value === "none") return;
+        var input = row.querySelector(".qemu-network-mac");
+        if (!input.value.trim()) input.value = qemuNextMacAddress(used);
+    });
+}
+
+function qemuAddNetworkRow(network) {
+    network = network || {};
+    var row = document.createElement("div");
+    row.className = "plug-editor-row qemu-network-row";
+
+    var typeLabel = document.createElement("label");
+    typeLabel.textContent = "Interface type";
+    var typeSelect = document.createElement("select");
+    typeSelect.className = "qemu-network-type";
+    [
+        ["user", "User-mode NAT"],
+        ["vdeswitch", "VDE switch"],
+        ["tap", "Host TAP"],
+        ["none", "No network"]
+    ].forEach(function(data) {
+        var option = document.createElement("option");
+        option.value = data[0];
+        option.textContent = data[1];
+        typeSelect.appendChild(option);
+    });
+    var originalType = network.type === "custom" &&
+        (network.additional_args || "").match(/(?:^|\s)-(?:net none|nic none)(?:\s|$)/)
+        ? "none" : (network.type || "user");
+    typeSelect.value = originalType;
+    typeLabel.appendChild(typeSelect);
+    row.appendChild(typeLabel);
+
+    var modelLabel = document.createElement("label");
+    modelLabel.textContent = "Network adapter model";
+    var modelSelect = document.createElement("select");
+    modelSelect.className = "qemu-network-model";
+    [
+        ["virtio", "Virtio"],
+        ["ne2k_isa", "NE2000 ISA"],
+        ["e1000", "Intel E1000"]
+    ].forEach(function(data) {
+        var option = document.createElement("option");
+        option.value = data[0];
+        option.textContent = data[1];
+        modelSelect.appendChild(option);
+    });
+    var model = network.model || "virtio";
+    if (!Array.prototype.some.call(modelSelect.options, function(option) {
+        return option.value === model;
+    })) {
+        var customModel = document.createElement("option");
+        customModel.value = model;
+        customModel.textContent = model;
+        modelSelect.appendChild(customModel);
+    }
+    modelSelect.value = model;
+    modelLabel.appendChild(modelSelect);
+    row.appendChild(modelLabel);
+
+    var switchLabel = document.createElement("label");
+    switchLabel.textContent = "VDE switch";
+    var switchSelect = document.createElement("select");
+    switchSelect.className = "qemu-network-switch";
+    var switchName = network.switch_name || "";
+    if (!switchName && network.type === "vdeswitch" && network.ifname) {
+        switchName = network.ifname.split("/").pop();
+    }
+    qemuSwitches.forEach(function(networkSwitch) {
+        if (!/^[A-Za-z0-9_-]+$/.test(networkSwitch.name)) return;
+        var option = document.createElement("option");
+        option.value = networkSwitch.name;
+        option.textContent = networkSwitch.name +
+            (networkSwitch.running ? " (running)" : " (stopped)");
+        switchSelect.appendChild(option);
+    });
+    if (switchName && !Array.prototype.some.call(switchSelect.options, function(option) {
+        return option.value === switchName;
+    })) {
+        var missing = document.createElement("option");
+        missing.value = switchName;
+        missing.textContent = switchName + " (not configured)";
+        switchSelect.appendChild(missing);
+    }
+    if (switchSelect.options.length === 0) {
+        var noSwitches = document.createElement("option");
+        noSwitches.value = "";
+        noSwitches.textContent = "No configured VDE switches";
+        switchSelect.appendChild(noSwitches);
+    }
+    switchSelect.value = switchName;
+    switchLabel.appendChild(switchSelect);
+    row.appendChild(switchLabel);
+
+    var tapLabel = document.createElement("label");
+    tapLabel.textContent = "TAP interface name";
+    var tapInput = document.createElement("input");
+    tapInput.className = "qemu-network-tap";
+    tapInput.value = network.ifname || "";
+    tapLabel.appendChild(tapInput);
+    row.appendChild(tapLabel);
+
+    var macLabel = document.createElement("label");
+    macLabel.textContent = "MAC address";
+    var macInput = document.createElement("input");
+    macInput.className = "qemu-network-mac";
+    macInput.type = "text";
+    macInput.autocomplete = "off";
+    macInput.placeholder = "52:54:00:00:00:01";
+    macInput.pattern = "([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}";
+    macInput.value = network.macAddress || "";
+    macLabel.appendChild(macInput);
+    row.appendChild(macLabel);
+
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", function() { row.remove(); });
+    row.appendChild(remove);
+
+    function updateTypeFields() {
+        modelLabel.hidden = typeSelect.value === "none";
+        switchLabel.hidden = typeSelect.value !== "vdeswitch";
+        tapLabel.hidden = typeSelect.value !== "tap";
+        macLabel.hidden = typeSelect.value === "none";
+    }
+    typeSelect.addEventListener("change", function() {
+        updateTypeFields();
+        qemuAssignMissingMacAddresses();
+    });
+    updateTypeFields();
+    document.getElementById("qemu-network-editor").appendChild(row);
+}
+
+function qemuGetDiskImages(type) {
+    return type === "cdrom" ? qemuIsoImages : qemuDiskImages;
+}
+
+function qemuPopulateDiskImages(row, type, selectedPath, selectedFormat) {
+    var select = row.querySelector(".qemu-disk-image");
+    select.replaceChildren();
+    var empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = type === "cdrom" ? "Select an ISO image" : "Select a disk image";
+    select.appendChild(empty);
+
+    var images = qemuGetDiskImages(type);
+    images.forEach(function(image) {
+        var option = document.createElement("option");
+        option.value = image.path;
+        option.textContent = image.name;
+        option.dataset.format = image.format;
+        option.dataset.name = image.name;
+        option.dataset.canDelete = type === "disk" && image.can_delete ? "1" : "0";
+        select.appendChild(option);
+    });
+    if (type === "disk") {
+        var createNew = document.createElement("option");
+        createNew.value = qemuCreateNewDiskValue;
+        createNew.textContent = "Create new disk image...";
+        select.appendChild(createNew);
+    }
+    if (selectedPath && !Array.prototype.some.call(select.options, function(option) {
+        return option.value === selectedPath;
+    })) {
+        var missing = document.createElement("option");
+        missing.value = selectedPath;
+        missing.textContent = selectedPath;
+        missing.dataset.format = selectedFormat || (type === "cdrom" ? "raw" : "qcow2");
+        missing.dataset.canDelete = "0";
+        select.appendChild(missing);
+    }
+    select.value = selectedPath || "";
+}
+
+function qemuAddDiskRow(disk) {
+    disk = disk || {};
+    var row = document.createElement("div");
+    row.className = "plug-editor-row qemu-disk-row";
+    row.dataset.managed = disk.managed ? "1" : "0";
+    row.dataset.managedOwner = disk.managed_owner || "";
+    var diskType = disk.device === "cdrom" ? "cdrom" : "disk";
+
+    var typeLabel = document.createElement("label");
+    typeLabel.textContent = "Drive type";
+    var typeSelect = document.createElement("select");
+    typeSelect.className = "qemu-disk-type";
+    [
+        ["disk", "Virtual disk"],
+        ["cdrom", "CD-ROM"]
+    ].forEach(function(data) {
+        var option = document.createElement("option");
+        option.value = data[0];
+        option.textContent = data[1];
+        typeSelect.appendChild(option);
+    });
+    typeSelect.value = diskType;
+    typeLabel.appendChild(typeSelect);
+    row.appendChild(typeLabel);
+
+    var imageLabel = document.createElement("label");
+    imageLabel.textContent = "Image";
+    var imageSelect = document.createElement("select");
+    imageSelect.className = "qemu-disk-image";
+    imageLabel.appendChild(imageSelect);
+    row.appendChild(imageLabel);
+
+    var sizeLabel = document.createElement("label");
+    sizeLabel.textContent = "New disk size";
+    var sizeInput = document.createElement("input");
+    sizeInput.className = "qemu-disk-size";
+    sizeInput.type = "text";
+    sizeInput.setAttribute("list", "qemu-disk-size-presets");
+    sizeInput.placeholder = "e.g. 512M or 20G";
+    sizeInput.value = disk.size || (disk.size_gib ? disk.size_gib + "G" : "20G");
+    sizeLabel.appendChild(sizeInput);
+    row.appendChild(sizeLabel);
+
+    var formatLabel = document.createElement("label");
+    formatLabel.textContent = "New image format";
+    var formatSelect = document.createElement("select");
+    formatSelect.className = "qemu-disk-format";
+    [
+        ["qcow2", "qcow2"],
+        ["raw", "raw"],
+        ["qcow", "qcow"],
+        ["vmdk", "VMDK"],
+        ["vdi", "VDI"],
+        ["vhdx", "VHDX"]
+    ].forEach(function(data) {
+        var option = document.createElement("option");
+        option.value = data[0];
+        option.textContent = data[1];
+        formatSelect.appendChild(option);
+    });
+    formatSelect.value = "qcow2";
+    formatLabel.appendChild(formatSelect);
+    row.appendChild(formatLabel);
+
+    var advanced = document.createElement("details");
+    advanced.className = "qemu-disk-advanced";
+    var advancedSummary = document.createElement("summary");
+    advancedSummary.textContent = "Advanced QEMU drive settings";
+    advanced.appendChild(advancedSummary);
+    var advancedOptions = document.createElement("div");
+    advancedOptions.className = "plug-editor-options";
+
+    function addAdvancedField(labelText, className, value, placeholder, helpText) {
+        var label = document.createElement("label");
+        label.textContent = labelText;
+        var input = document.createElement("input");
+        input.className = className;
+        input.type = "text";
+        input.value = value || "";
+        input.placeholder = placeholder;
+        label.appendChild(input);
+        if (helpText) {
+            var help = document.createElement("small");
+            help.textContent = helpText;
+            label.appendChild(help);
+        }
+        advancedOptions.appendChild(label);
+    }
+
+    addAdvancedField(
+        "Drive interface", "qemu-disk-interface", disk.drive_interface,
+        "Leave blank for the current default",
+        "For example, use none with a separately configured device.");
+    addAdvancedField(
+        "Drive ID", "qemu-disk-id", disk.drive_id, "e.g. hd0");
+    addAdvancedField(
+        "Additional -drive options", "qemu-disk-options", disk.drive_options,
+        "e.g. cache=writeback,discard=unmap");
+    addAdvancedField(
+        "Controller device", "qemu-disk-controller", disk.controller_device,
+        "e.g. virtio-scsi-pci,id=scsi0");
+    addAdvancedField(
+        "Drive device model", "qemu-disk-device-model", disk.device_model,
+        "e.g. scsi-hd");
+    addAdvancedField(
+        "Drive device options", "qemu-disk-device-options",
+        disk.device_options, "e.g. drive=hd0,bus=scsi0.0");
+    advanced.appendChild(advancedOptions);
+    var advancedHelp = document.createElement("p");
+    advancedHelp.className = "plug-editor-help";
+    advancedHelp.textContent =
+        "Enter QEMU properties without -drive/-device prefixes. Controller devices are emitted once when shared by multiple drives.";
+    advanced.appendChild(advancedHelp);
+    row.appendChild(advanced);
+
+    var actions = document.createElement("div");
+    actions.className = "qemu-disk-actions";
+    var deleteImageLabel = document.createElement("label");
+    deleteImageLabel.className = "qemu-delete-disk-image-label";
+    var deleteImageInput = document.createElement("input");
+    deleteImageInput.className = "qemu-delete-disk-image";
+    deleteImageInput.type = "checkbox";
+    deleteImageLabel.appendChild(deleteImageInput);
+    deleteImageLabel.appendChild(document.createTextNode(
+        "Delete image and detach on save"));
+    actions.appendChild(deleteImageLabel);
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove drive";
+    remove.addEventListener("click", function() { qemuRemoveDiskRow(row); });
+    actions.appendChild(remove);
+    row.appendChild(actions);
+
+    function updateDeleteImageField() {
+        var option = imageSelect.options[imageSelect.selectedIndex];
+        deleteImageLabel.hidden = typeSelect.value !== "disk" ||
+            !option || option.dataset.canDelete !== "1";
+        if (deleteImageLabel.hidden) deleteImageInput.checked = false;
+    }
+
+    function updateType() {
+        var selectedType = typeSelect.value;
+        if (selectedType !== diskType) {
+            row.dataset.managed = "0";
+            row.dataset.managedOwner = "";
+            qemuPopulateDiskImages(row, selectedType, "", "");
+            diskType = selectedType;
+        }
+        updateImageFields();
+        updateDeleteImageField();
+    }
+    function updateImageFields() {
+        var creatingNew = typeSelect.value === "disk" &&
+            imageSelect.value === qemuCreateNewDiskValue;
+        sizeLabel.hidden = !creatingNew;
+        formatLabel.hidden = !creatingNew;
+    }
+    typeSelect.addEventListener("change", updateType);
+    imageSelect.addEventListener("change", function() {
+        row.dataset.managed = "0";
+        row.dataset.managedOwner = "";
+        deleteImageInput.checked = false;
+        updateImageFields();
+        updateDeleteImageField();
+    });
+    qemuPopulateDiskImages(row, diskType, disk.path || "", disk.format || "");
+    updateType();
+    document.getElementById("qemu-disk-editor").appendChild(row);
+}
+
+function qemuQueueDiskImageDeletion(name) {
+    if (name && !qemuImagesToDelete.some(function(item) { return item.name === name; })) {
+        qemuImagesToDelete.push({ name: name });
+    }
+}
+
+function qemuRemoveDiskRow(row) {
+    var image = row.querySelector(".qemu-disk-image");
+    var option = image.options[image.selectedIndex];
+    if (row.querySelector(".qemu-disk-type").value === "disk" &&
+        option && option.value && option.dataset.canDelete === "1" &&
+        row.querySelector(".qemu-delete-disk-image").checked) {
+        qemuQueueDiskImageDeletion(option.dataset.name);
+    }
+    row.remove();
+}
+
+function qemuNextVncPort(exceptName) {
+    var usedPorts = {};
+    qemuMachines.forEach(function(machine) {
+        if (machine.name === exceptName || !machine.config ||
+            machine.config.display !== "vnc") return;
+        usedPorts[machine.config.vnc_port || 5900] = true;
+    });
+    for (var port = 5900; port <= 5999; ++port) {
+        if (!usedPorts[port]) return port;
+    }
+    return 5900;
+}
+
+function qemuUpdateDisplayFields() {
+    var mode = document.getElementById("qemu-display").value;
+    var remote = mode === "vnc-remote-password" || mode === "vnc-remote-open";
+    document.getElementById("qemu-vnc-port-field").hidden =
+        mode === "none";
+    document.getElementById("qemu-vnc-password-field").hidden =
+        mode !== "vnc-remote-password";
+    document.getElementById("qemu-vnc-password-hint").textContent =
+        document.getElementById("qemu-vnc-password").dataset.configured === "1"
+            ? "Leave blank to keep the current password."
+            : "VNC passwords are limited to 8 characters.";
+    var warning = document.getElementById("qemu-vnc-warning");
+    warning.hidden = !remote;
+    warning.textContent = mode === "vnc-remote-open"
+        ? "Remote VNC is unencrypted and open to anyone who can reach this port."
+        : "Remote VNC is unencrypted; use a trusted network or VPN.";
+}
+
+function qemuShowEditor(machine) {
+    var config = machine && machine.config ? machine.config : {};
+    var architectureSelect = document.getElementById("qemu-architecture");
+    var architecture = qemuArchitecture(config);
+    if (!Array.prototype.some.call(architectureSelect.options, function(option) {
+        return option.value === architecture;
+    })) {
+        var configuredArchitecture = document.createElement("option");
+        configuredArchitecture.value = architecture;
+        configuredArchitecture.textContent = architecture + " (configured)";
+        architectureSelect.appendChild(configuredArchitecture);
+    }
+    document.getElementById("qemu-original-name").value = machine ? machine.name : "";
+    document.getElementById("qemu-name").value = config.name || "";
+    architectureSelect.value = architecture;
+    document.getElementById("qemu-cores").value = config.cores || 2;
+    var memorySelect = document.getElementById("qemu-memory");
+    Array.prototype.slice.call(memorySelect.options).forEach(function(option) {
+        if (option.dataset.configured) option.remove();
+    });
+    var configuredMemory = String(config.memory || 2048);
+    if (!Array.prototype.some.call(memorySelect.options, function(option) {
+        return option.value === configuredMemory;
+    })) {
+        var customMemory = document.createElement("option");
+        customMemory.value = configuredMemory;
+        customMemory.textContent = configuredMemory + " MB (configured)";
+        customMemory.dataset.configured = "1";
+        memorySelect.appendChild(customMemory);
+    }
+    memorySelect.value = configuredMemory;
+    document.getElementById("qemu-kvm-enabled").checked =
+        !!Number(config.kvm_enabled);
+    document.getElementById("qemu-start-on-application-start").checked =
+        !!config.start_on_application_start;
+    var keepRunningInput = document.getElementById("qemu-keep-running-on-exit");
+    keepRunningInput.checked = !!config.keep_running_on_exit;
+    keepRunningInput.disabled = !!(machine && machine.running);
+    document.getElementById("qemu-restart-on-failure").checked =
+        !!config.restart_on_failure;
+    var displayMode = config.display === "none" ? "none" :
+        (Number(config.vnc_remote)
+            ? (config.vnc_password_id
+                ? "vnc-remote-password" : "vnc-remote-open")
+            : "vnc-local");
+    document.getElementById("qemu-display").value = displayMode;
+    document.getElementById("qemu-vnc-port").value =
+        config.vnc_port || qemuNextVncPort(machine ? machine.name : "");
+    var passwordInput = document.getElementById("qemu-vnc-password");
+    passwordInput.value = "";
+    passwordInput.dataset.configured = config.vnc_password_id ? "1" : "0";
+    qemuImagesToDelete = [];
+    var networkEditor = document.getElementById("qemu-network-editor");
+    networkEditor.replaceChildren();
+    var networks = config.networkInterfaces || [];
+    networks.forEach(function(network) { qemuAddNetworkRow(network); });
+    qemuAssignMissingMacAddresses();
+    var diskEditor = document.getElementById("qemu-disk-editor");
+    diskEditor.replaceChildren();
+    (config.diskImages || []).forEach(qemuAddDiskRow);
+    qemuUpdateDisplayFields();
+    document.getElementById("qemu-editor").hidden = false;
+    document.getElementById("qemu-name").focus();
+}
+
+function qemuHideEditor() {
+    document.getElementById("qemu-editor").hidden = true;
+}
+
+function qemuSetFormSaving(isSaving) {
+    var controls = document.querySelectorAll(
+        "#qemu-form button, #qemu-form input, #qemu-form select, #qemu-form textarea");
+    Array.prototype.forEach.call(controls, function(control) {
+        if (isSaving) {
+            control.dataset.qemuSavePreviousDisabled = control.disabled ? "1" : "0";
+            control.disabled = true;
+        } else if (control.dataset.qemuSavePreviousDisabled !== undefined) {
+            control.disabled = control.dataset.qemuSavePreviousDisabled === "1";
+            delete control.dataset.qemuSavePreviousDisabled;
+        }
+    });
+}
+
+function qemuControl(action) {
+    var machine = qemuFind(qemuSelectedName);
+    if (!machine) return;
+    if (action === "stop" &&
+        !window.confirm("Stop virtual machine \"" + machine.name + "\"?")) return;
+
+    qemuSetStatus((action === "start" ? "Starting " : "Stopping ") +
+        machine.name + "...", false);
+    qemuRequest(action + "/qemu", { name: machine.name }, function() {
+        qemuSetStatus("Virtual machine " +
+            (action === "start" ? "started." : "stopped."), false);
+        qemuLoad(true, false);
+    });
+}
+
+function qemuDelete() {
+    var machine = qemuFind(qemuSelectedName);
+    if (!machine || !window.confirm("Delete virtual machine \"" +
+        machine.name + "\"?")) return;
+
+    var machines = qemuMachines
+        .filter(function(item) { return item.name !== machine.name; })
+        .map(function(item) { return item.config; });
+    qemuSetStatus("Deleting " + machine.name + "...", false);
+    qemuRequest("set/qemu", { machines: machines }, function() {
+        qemuSelectedName = "";
+        document.getElementById("qemu-detail").hidden = true;
+        qemuHideEditor();
+        qemuSetStatus("Virtual machine deleted.", false);
+        qemuLoad(true, false);
+    });
+}
+
+function qemuSave(event) {
+    event.preventDefault();
+    if (qemuSaveInProgress) return;
+    qemuAssignMissingMacAddresses();
+    var originalName = document.getElementById("qemu-original-name").value;
+    var name = document.getElementById("qemu-name").value.trim();
+    var cores = Number(document.getElementById("qemu-cores").value);
+    var memory = Number(document.getElementById("qemu-memory").value);
+    var displayMode = document.getElementById("qemu-display").value;
+    var display = displayMode === "none" ? "none" : "vnc";
+    var vncRemote = displayMode === "vnc-remote-password" ||
+        displayMode === "vnc-remote-open";
+    var vncPasswordRequired = displayMode === "vnc-remote-password";
+    var vncPassword = document.getElementById("qemu-vnc-password").value;
+    var vncPort = Number(document.getElementById("qemu-vnc-port").value);
+    if (!name || !Number.isInteger(cores) || cores < 1 || cores > 256 ||
+        !Number.isInteger(memory) || memory < 64 || memory > 1048576) {
+        qemuSetStatus("Enter a name, 1-256 cores, and 64-1048576 MB of memory.", true);
+        return;
+    }
+
+    var networkInterfaces = [];
+    var usedMacAddresses = qemuCollectUsedMacAddresses(originalName);
+    var networkRows = document.querySelectorAll(
+        "#qemu-network-editor .qemu-network-row");
+    var hasNoNetwork = false;
+    for (var networkIndex = 0; networkIndex < networkRows.length; ++networkIndex) {
+        var networkRow = networkRows[networkIndex];
+        var networkType = networkRow.querySelector(".qemu-network-type").value;
+        var network = { idx: networkInterfaces.length };
+        if (networkType === "none") {
+            hasNoNetwork = true;
+            network.type = "custom";
+            network.additional_args = "-nic none";
+        } else if (networkType === "vdeswitch") {
+            var switchName = networkRow.querySelector(".qemu-network-switch").value;
+            if (!switchName || !qemuSwitches.some(function(item) {
+                return item.name === switchName;
+            })) {
+                qemuSetStatus("Select a configured VDE switch for every VDE interface.", true);
+                return;
+            }
+            network.type = "vdeswitch";
+            network.switch_name = switchName;
+        } else if (networkType === "tap") {
+            var tapName = networkRow.querySelector(".qemu-network-tap").value.trim();
+            if (!tapName) {
+                qemuSetStatus("Enter a TAP interface name.", true);
+                return;
+            }
+            network.type = "tap";
+            network.ifname = tapName;
+        } else {
+            network.type = "user";
+        }
+        if (networkType !== "none") {
+            network.model = networkRow.querySelector(".qemu-network-model").value;
+            var macAddress = networkRow.querySelector(".qemu-network-mac")
+                .value.trim().toLowerCase();
+            if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(macAddress)) {
+                qemuSetStatus("Enter a valid MAC address for every network interface.", true);
+                return;
+            }
+            if (usedMacAddresses[macAddress]) {
+                qemuSetStatus("Each network interface must have a unique, unused MAC address.", true);
+                return;
+            }
+            usedMacAddresses[macAddress] = true;
+            network.macAddress = macAddress;
+        }
+        networkInterfaces.push(network);
+    }
+    if (hasNoNetwork && networkInterfaces.length > 1) {
+        qemuSetStatus("No network cannot be combined with other interfaces.", true);
+        return;
+    }
+
+    var diskImages = [];
+    var diskCreations = [];
+    var diskRows = document.querySelectorAll("#qemu-disk-editor .qemu-disk-row");
+    var displayedDiskImages = Object.create(null);
+    var checkedDiskImages = Object.create(null);
+    for (var rowIndex = 0; rowIndex < diskRows.length; ++rowIndex) {
+        var currentRow = diskRows[rowIndex];
+        var currentOption = currentRow.querySelector(".qemu-disk-image")
+            .options[currentRow.querySelector(".qemu-disk-image").selectedIndex];
+        if (currentRow.querySelector(".qemu-disk-type").value !== "disk" ||
+            !currentOption || currentOption.dataset.canDelete !== "1") continue;
+        var currentName = currentOption.dataset.name;
+        displayedDiskImages[currentName] = true;
+        if (currentRow.querySelector(".qemu-delete-disk-image").checked) {
+            checkedDiskImages[currentName] = true;
+        }
+    }
+    qemuImagesToDelete = qemuImagesToDelete.filter(function(image) {
+        return !displayedDiskImages[image.name] || checkedDiskImages[image.name];
+    });
+    for (var diskIndex = 0; diskIndex < diskRows.length; ++diskIndex) {
+        var diskRow = diskRows[diskIndex];
+        var diskType = diskRow.querySelector(".qemu-disk-type").value;
+        var imageSelect = diskRow.querySelector(".qemu-disk-image");
+        var imagePath = imageSelect.value;
+        var imageOption = imageSelect.options[imageSelect.selectedIndex];
+        var deleteImage = diskRow.querySelector(".qemu-delete-disk-image").checked;
+        var driveSettings = {};
+        [
+            ["drive_interface", ".qemu-disk-interface"],
+            ["drive_id", ".qemu-disk-id"],
+            ["drive_options", ".qemu-disk-options"],
+            ["controller_device", ".qemu-disk-controller"],
+            ["device_model", ".qemu-disk-device-model"],
+            ["device_options", ".qemu-disk-device-options"]
+        ].forEach(function(setting) {
+            var value = diskRow.querySelector(setting[1]).value.trim();
+            if (value) driveSettings[setting[0]] = value;
+        });
+        if (driveSettings.device_options && !driveSettings.device_model) {
+            qemuSetStatus("Enter a drive device model when configuring device options.", true);
+            return;
+        }
+        if (diskType === "disk" && imagePath === qemuCreateNewDiskValue) {
+            var sizeMatch = /^([0-9]+)\s*([mMgG]?)$/.exec(
+                diskRow.querySelector(".qemu-disk-size").value.trim());
+            var sizeValue = sizeMatch ? Number(sizeMatch[1]) : 0;
+            var sizeUnit = sizeMatch && sizeMatch[2]
+                ? sizeMatch[2].toUpperCase() : "G";
+            if (!Number.isSafeInteger(sizeValue) || sizeValue < 1 ||
+                (sizeUnit === "M" && sizeValue > 1048576) ||
+                (sizeUnit === "G" && sizeValue > 1024)) {
+                qemuSetStatus("Enter a disk size from 1M to 1024G, such as 512M or 4G.", true);
+                return;
+            }
+            var configIndex = diskImages.length;
+            diskCreations.push({
+                row: diskRow,
+                diskIndex: configIndex,
+                configIndex: configIndex,
+                size: sizeValue + sizeUnit,
+                format: diskRow.querySelector(".qemu-disk-format").value
+            });
+            diskImages.push(Object.assign(
+                { idx: configIndex, name: "" }, driveSettings));
+            continue;
+        }
+        if (diskType === "disk" && imageOption &&
+            imageOption.dataset.canDelete === "1") {
+            if (deleteImage) {
+                qemuQueueDiskImageDeletion(imageOption.dataset.name);
+                continue;
+            }
+        }
+        if (!imagePath || !imageOption) {
+            qemuSetStatus("Choose an image for every configured disk drive.", true);
+            return;
+        }
+        var disk = Object.assign({
+            idx: diskImages.length,
+            path: imagePath,
+            name: imageOption.dataset.name || imageOption.textContent,
+            device: diskType === "cdrom" ? "cdrom" : "virtio",
+            format: diskType === "cdrom" ? "raw" :
+                (imageOption.dataset.format || "raw")
+        }, driveSettings);
+        if (diskType === "disk" && diskRow.dataset.managed === "1") {
+            disk.managed = 1;
+            disk.managed_owner = diskRow.dataset.managedOwner;
+        }
+        diskImages.push(disk);
+    }
+    if (qemuImagesToDelete.some(function(image) {
+        return diskImages.some(function(disk) { return disk.name === image.name; });
+    })) {
+        qemuSetStatus("Remove all drives using an image before deleting its file.", true);
+        return;
+    }
+
+    if (display !== "none" &&
+        (!Number.isInteger(vncPort) || vncPort < 5900 || vncPort > 5999 ||
+            qemuMachines.some(function(machine) {
+                return machine.name !== originalName &&
+                    machine.config.display === "vnc" &&
+                    (machine.config.vnc_port || 5900) === vncPort;
+            }))) {
+        qemuSetStatus("Choose an unused VNC port between 5900 and 5999.", true);
+        return;
+    }
+    var existingMachine = originalName ? qemuFind(originalName) : null;
+    if (vncPasswordRequired &&
+        (vncPassword
+            ? !/^[\x20-\x7e]{1,8}$/.test(vncPassword)
+            : !(existingMachine && existingMachine.config &&
+                existingMachine.config.vnc_password_id))) {
+        qemuSetStatus("Enter a VNC password of 1-8 printable ASCII characters, or leave it blank to keep the current password.", true);
+        return;
+    }
+
+    var current = originalName ? qemuFind(originalName) : null;
+    var config = Object.assign({}, current && current.config ? current.config : {});
+    var selectedArchitecture = document.getElementById("qemu-architecture").value;
+    if (current && qemuArchitecture(current.config) !== selectedArchitecture) {
+        delete config.cmd;
+    }
+    delete config.videodev;
+    config.name = name;
+    config.architecture = selectedArchitecture;
+    config.cores = cores;
+    config.memory = memory;
+    config.kvm_enabled =
+        document.getElementById("qemu-kvm-enabled").checked ? 1 : 0;
+    config.start_on_application_start =
+        document.getElementById("qemu-start-on-application-start").checked ? 1 : 0;
+    config.keep_running_on_exit =
+        document.getElementById("qemu-keep-running-on-exit").checked ? 1 : 0;
+    config.restart_on_failure =
+        document.getElementById("qemu-restart-on-failure").checked ? 1 : 0;
+    config.display = display;
+    config.vnc_port = vncPort;
+    config.vnc_remote = vncRemote ? 1 : 0;
+    delete config.vnc_password;
+    if (vncPasswordRequired) {
+        if (vncPassword) config.vnc_password = vncPassword;
+    } else {
+        delete config.vnc_password_id;
+    }
+    config.networkInterfaces = networkInterfaces;
+    config.diskImages = diskImages;
+
+    var machines = [];
+    var replaced = false;
+    qemuMachines.forEach(function(machine) {
+        if (machine.name === originalName) {
+            machines.push(config);
+            replaced = true;
+        } else {
+            machines.push(machine.config);
+        }
+    });
+    if (!replaced) machines.push(config);
+
+    var wasRunning = !!(current && current.running);
+    qemuSaveInProgress = true;
+    qemuSetFormSaving(true);
+    function finishSave() {
+        qemuSaveInProgress = false;
+        qemuSetFormSaving(false);
+    }
+    function saveConfiguration() {
+        qemuSetStatus("Saving virtual machine configuration...", false);
+        qemuRequest("set/qemu", {
+            machines: machines,
+            delete_images: qemuImagesToDelete
+        }, function() {
+            finishSave();
+            qemuSelectedName = name;
+            qemuHideEditor();
+            qemuSetStatus(wasRunning
+                ? "Configuration saved. Stop and start the running VM to apply changes."
+                : "Configuration saved.", false);
+            qemuLoad(true, qemuImagesToDelete.length > 0 || name !== originalName);
+        }, finishSave);
+    }
+    function createNextDisk(creationIndex) {
+        if (creationIndex >= diskCreations.length) {
+            saveConfiguration();
+            return;
+        }
+        var creation = diskCreations[creationIndex];
+        qemuSetStatus("Creating disk " + (creationIndex + 1) + " of " +
+            diskCreations.length + " (" + creation.size + " " +
+            creation.format + ")...", false);
+        qemuRequest("create/qemu/disk", {
+            vm_name: name,
+            disk_index: creation.diskIndex,
+            size: creation.size,
+            format: creation.format
+        }, function(response) {
+            var disk = response.disk;
+            if (!disk || !disk.path) {
+                qemuSetStatus("The server did not return the created disk image.", true);
+                finishSave();
+                return;
+            }
+            var diskConfig = Object.assign({}, diskImages[creation.configIndex], {
+                idx: creation.configIndex,
+                path: disk.path,
+                name: disk.name || disk.path.split("/").pop(),
+                device: "virtio",
+                format: disk.format || creation.format,
+                managed: 1,
+                managed_owner: disk.managed_owner || name
+            });
+            diskImages[creation.configIndex] = diskConfig;
+            qemuDiskImages.push({
+                name: diskConfig.name,
+                path: diskConfig.path,
+                format: diskConfig.format,
+                can_delete: 1
+            });
+            creation.row.dataset.managed = "1";
+            creation.row.dataset.managedOwner = diskConfig.managed_owner;
+            qemuPopulateDiskImages(
+                creation.row, "disk", diskConfig.path, diskConfig.format);
+            creation.row.querySelector(".qemu-delete-disk-image-label").hidden = false;
+            createNextDisk(creationIndex + 1);
+        }, finishSave);
+    }
+    createNextDisk(0);
+}
+
+$(document).ready(function() {
+    loadMenu();
+    document.getElementById("qemu-add").addEventListener("click", function() {
+        qemuShowEditor(null);
+    });
+    document.getElementById("qemu-reload").addEventListener("click", function() {
+        qemuLoad(false, true);
+    });
+    document.getElementById("qemu-edit").addEventListener("click", function() {
+        var selected = qemuFind(qemuSelectedName);
+        if (selected) qemuShowEditor(selected);
+    });
+    document.getElementById("qemu-start").addEventListener("click", function() {
+        qemuControl("start");
+    });
+    document.getElementById("qemu-stop").addEventListener("click", function() {
+        qemuControl("stop");
+    });
+    document.getElementById("qemu-delete").addEventListener("click", qemuDelete);
+    document.getElementById("qemu-close-detail").addEventListener("click", qemuHideDetails);
+    document.getElementById("qemu-cancel").addEventListener("click", qemuHideEditor);
+    document.getElementById("qemu-add-network").addEventListener("click", function() {
+        qemuAddNetworkRow({ type: "user" });
+        qemuAssignMissingMacAddresses();
+    });
+    document.getElementById("qemu-add-disk").addEventListener("click", function() {
+        qemuAddDiskRow({ device: "virtio" });
+    });
+    document.getElementById("qemu-display").addEventListener("change", qemuUpdateDisplayFields);
+    document.getElementById("qemu-form").addEventListener("submit", qemuSave);
+    qemuLoad(false, true);
+    window.setInterval(function() { qemuLoad(true, false); }, 2000);
+});

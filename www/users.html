@@ -1,0 +1,272 @@
+<html>
+    <head>
+        <title>QEMU Management</title>
+        <meta charset="utf-8">
+        <script src="jquery-3.1.0.min.js"></script>
+        <script src="gui/guiwindow.js"></script>
+        <script src="gui/gui.js"></script>
+        <script src="helperfunctions.js"></script>
+        <script src="users.js"></script>
+        <link rel="stylesheet" href="default.css">
+    </head>
+    <body>
+
+<div id="menu" class="navbar"></div>
+
+<div class="window" id="winUserButtons" style="width: 95%;">
+	<button onclick="user_new()">New User</button>
+</div>
+<div class="window" id="winUserList" style="width: 95%;">
+	<div class="windowHead">Users List</div>
+	<div class="windowClient">
+		<table id="UsersListTbl"></table>
+	</div>
+</div>
+<script>
+
+	var user_delete_uid = "";
+	var user_delete_username = "";
+
+	function user_getdata() {
+		console.log("get data\n");
+		$.ajax({
+			type: "POST",
+			url: "get/users",
+			data: JSON.stringify({
+				"start": 0,
+				"number": 30
+			}),
+			success: function(response) {
+				// debug.innerHTML += response;
+				var jsonData = {};
+				console.log("user got data:" + response);
+				jsonData = JSON.parse(response);
+				if (jsonData.users) {
+					let etbl = document.getElementById("UsersListTbl");
+					etbl.innerHTML = "";
+					jsonData.users.forEach(function(obj) {
+						let tr = document.createElement("tr");
+						tr.innerHTML = "<td>" + obj.uid + "</td>" + "<td>" + obj.username + "</td>" + "<td>" + obj.email + "</td>"
+						tr.innerHTML += "<td><button id=\"btnuser_del_" + obj.uid + "\" value=" + obj.uid + " name=\"" + obj.username + "\">del</button></td>";
+						tr.innerHTML += "<td><button id=\"btnuser_edit_" + obj.uid + "\" value=" + obj.uid + " name=\"" + obj.username + "\" data-email=\"" + obj.email + "\">edit</button></td>";
+						etbl.appendChild(tr);
+						gAddEventListener("btnuser_del_" + obj.uid, 'click', user_delete);
+						gAddEventListener("btnuser_edit_" + obj.uid, 'click', user_detail);
+						console.log("User:" + obj.username + "  EMail:" + obj.email);
+					});
+				} else if (jsonData.dataset == "filter") {
+					data.dosing = jsonData.data;
+				}
+			},
+			error: function(error) {
+				console.log("ajax error");
+			}
+		});
+	};
+
+	
+	function user_cmddata(cmd, data) {
+		console.log("cmddata:" + cmd + "   data:" + JSON.stringify(data) + "\n");
+		$.ajax({
+			type: "POST",
+			url: cmd,
+			data: JSON.stringify(data),
+			success: function(response) {
+				// debug.innerHTML += response;
+				var jsonData = {};
+				console.log("user got data:" + response);
+				jsonData = JSON.parse(response);
+				if (jsonData.result) {
+					if (jsonData.result != "success")
+						alert("error on cmd set " + cmd + ": " + jsonData.result);
+				}
+			},
+			error: function(error) {
+				console.log("ajax error");
+			}
+		});
+	};
+	
+	function user_autoupdate() {
+		console.log("user autoupdate");
+		user_getdata("get/users", JSON.stringify({
+			"start": 0,
+			"number": 30
+		}));
+		setTimeout(function() {
+			user_autoupdate()
+		}, 2000);
+	};
+	
+	function user_delete_cb_yes() {
+		gWindowClose("winDelUserQuery");
+		user_cmddata("del/user", {
+			"uid": user_delete_uid
+		});
+		user_delete_uid = "";
+		user_delete_username = "";
+	};
+	
+	function user_delete_cb_no() {
+		gWindowClose("winDelUserQuery");
+		user_delete_uid = "";
+		user_delete_username = "";
+	};
+
+
+	function user_showdetail_setdata(uid, name, email) {
+		let uuid = document.getElementById("user_uid");
+		let uname = document.getElementById("user_name");
+		let uemail = document.getElementById("user_email");
+		uuid.value = uid;
+		uname.value = name;
+		uemail.value = email;
+		console.log("User:" + name + "  EMail:" + email);
+	};
+
+	
+	function user_showdetail() {
+		let win = document.getElementById("winDetailUser");
+
+		user_passset_close ();
+		console.log("winDetailUser");
+
+		if (!win) {
+			win = gWindowCreate("winDetailUser", "User Detail", 450, 550, "<div style=\"float: center\"> \
+<table> \
+<tr><td>UID:</td><td><input id=\"user_uid\" readonly></input></td></tr> \
+<tr><td>Username:</td><td><input id=\"user_name\"></input></td></tr> \
+<tr><td>EMail:</td><td><input id=\"user_email\"></input></td></tr> \
+</table><hr> \
+<div id=\"user_sessions\"></div><hr> \
+<div align=right> \
+<button id=\"btnuserdetail_setpass\" type=\"button\">Set Password</button> \
+<button id=\"btnuserdetail_save\" type=\"button\">Save</button> \
+<button id=\"btnuserdetail_close\" type=\"button\">Close</button> \
+</div> \
+	  \
+");
+
+			gAddEventListener("btnuserdetail_setpass", 'click', user_detail_setpass);
+			gAddEventListener("btnuserdetail_save", 'click', user_detail_save);
+			gAddEventListener("btnuserdetail_close", 'click', user_detail_close);
+		}
+	};
+
+
+	function user_detail_setpass() {
+		let win = document.getElementById("winUserSetPass");
+		let uuid = document.getElementById("user_uid");
+		let uname = document.getElementById("user_name");
+
+		console.log("winUserSetPass");
+
+		if (!win) {
+			win = gWindowCreate("winUserSetPass", "New Password", 450, 550, "<div style=\"float: center\"> \
+new password for user: <b>" + uname.value + ".<br> \
+<input type=\"password\" id=\"user_password\"></input> ?<hr>\
+<div align=right> \
+<button id=\"btnuserpass_set\" type=\"button\">Ok</button> \
+<button id=\"btnuserpass_close\" type=\"button\">Cancel</button> \
+</div> \
+	  \
+");
+
+			gAddEventListener("btnuserpass_set", 'click', user_passset_ok);
+			gAddEventListener("btnuserpass_close", 'click', user_passset_close);
+		}
+	};
+
+	function user_detail_save() {
+		let uuid = document.getElementById("user_uid");
+		let uname = document.getElementById("user_name");
+		let uemail = document.getElementById("user_email");
+
+		if (uuid.value == 0) {
+			user_detail_setpass();
+		}
+		else {
+			user_cmddata("set/user", {"uid" : uuid.value, "name" : uname.value, "email" : uemail.value});
+			user_passset_close();
+			user_detail_close();
+		}
+	};
+
+
+	function user_detail_close() {
+		let win = document.getElementById("winDetailUser");
+		if (win) document.body.removeChild(win);		
+	};
+	
+	function user_new() {
+		user_showdetail ();
+		user_showdetail_setdata (0, "","");
+	};
+
+	function user_passset_ok () {
+		let psw = document.getElementById("user_password");
+		let uuid = document.getElementById("user_uid");
+		let uname = document.getElementById("user_name");
+		let uemail = document.getElementById("user_email");
+
+		if (uuid.value == 0) {
+			user_cmddata("add/user", {"name" : uname.value, "email" : uemail.value, "password": psw.value});
+			user_detail_close();
+		}
+		else {
+			user_cmddata("set/password", {"uid" : uuid.value, "password" : psw.value});
+		}
+		user_passset_close();
+	}
+
+	function user_passset_close () {
+		let win = document.getElementById("winUserSetPass");
+		if (win) document.body.removeChild(win);		
+	}
+
+	function user_detail() {
+		let u_uid = this.value;
+		let u_username = this.name;
+		let u_email = this.getAttribute('data-email');
+
+		console.log("User:" + u_username + "  EMail:" + u_email);
+		
+		user_showdetail ();
+		user_showdetail_setdata (u_uid, u_username, u_email);
+		user_load_sessions(u_uid);
+	};
+
+	
+	function user_delete() {
+		var win = document.getElementById("winDelUserQuery");
+
+		user_delete_uid = this.value;
+		user_delete_username = this.name;
+		console.log("winDelUserQuery");
+
+		if (!win) {
+			win = gWindowCreate("winDelUserQuery", "Delete User?", 450, 550, "<div style=\"float: center\"> \
+Are you sure you want to delete user <b>" + user_delete_username + "</b> with \
+id <b>" + user_delete_uid + "</b> ?<hr>\
+<div align=right> \
+<button id=\"btnuserdel_yes\" type=\"button\">Yes</button> \
+<button id=\"btnuserdel_no\" type=\"button\">No</button> \
+</div> \
+	  \
+");
+
+			gAddEventListener("btnuserdel_yes", 'click', user_delete_cb_yes);
+			gAddEventListener("btnuserdel_no", 'click', user_delete_cb_no);
+		}
+	}
+
+	$(document).ready(function() {
+		var client = document.getElementById("page_main");
+		user_autoupdate();
+		console.log("ready");
+	});
+
+	loadMenu();
+        </script>
+    </body>
+</html>

@@ -1,0 +1,102 @@
+<html>
+<head>
+	<title>QEMU Management</title>
+    <meta charset="utf-8">  
+	<script src="jquery-3.1.0.min.js"></script>
+	<script src="gui/guiwindow.js"></script>
+	<script src="gui/gui.js"></script>
+	<script src="helperfunctions.js"></script>
+	<link rel="stylesheet" href="default.css">
+	<link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+
+
+<script>
+
+function login_btnok () {
+	var username = document.getElementById("login_name");
+	var password = document.getElementById("login_pass");
+	var loginButton = document.getElementById("login_ok");
+	var loginError = document.getElementById("login_error");
+
+	loginError.textContent = "";
+	loginButton.disabled = true;
+    $.ajax({
+        type: "POST",
+        url: "login",
+        data: JSON.stringify({"login_user": username.value, "login_password": password.value}),
+		contentType: "application/json",
+		dataType: "json",
+        success: function(response)
+        {
+			if (response && response.login === "ok") {
+				redirect("index.html");
+				return;
+			}
+
+			loginError.textContent = "Incorrect username or password.";
+			loginButton.disabled = false;
+       },
+       error: function() {
+			loginError.textContent = "Unable to contact the server. Please try again.";
+			loginButton.disabled = false;
+	   }
+	});
+};
+
+function login_handleEnter(event) {
+	if (event.key === "Enter") {
+		event.preventDefault();
+		login_btnok();
+	}
+}
+
+function login_screen() {
+	var win = document.getElementById("winLogin");
+	
+	console.log ("login_screen");
+	
+	if (!win) {
+		win = gWindowCreate("winLogin", "Login", 450, 550, 
+		"<div style=\"float: left\"> \
+		<label for=\"login_name\">Name:</label> <input id=\"login_name\" style=\"width: 100\"> \
+		<label for=\"login_pass\">Password:</label> <input type=\"password\" id=\"login_pass\" style=\"width: 100\"> \
+		<div id=\"login_error\" role=\"alert\" aria-live=\"assertive\"></div> \
+		 <hr>\
+		<div align=right> \
+		<button id=\"login_ok\" type=\"button\">Login</button> \
+		</div> \
+		      \
+		");
+		
+		// Center the login window on screen
+		var centerLeft = (window.innerWidth - 450) / 2;
+		var centerTop = (window.innerHeight - 550) / 2;
+		win.style.left = centerLeft + "px";
+		win.style.top = centerTop + "px";
+		
+		var loginNameInput = document.getElementById("login_name");
+		var loginPassInput = document.getElementById("login_pass");
+		if (loginNameInput) {
+			loginNameInput.addEventListener("keydown", login_handleEnter);
+		}
+		if (loginPassInput) {
+			loginPassInput.addEventListener("keydown", login_handleEnter);
+		}
+		
+		gAddEventListener("login_ok", 'click', login_btnok);
+	}
+}
+
+$(document).ready(function() {
+	var client = document.getElementById("page_main");
+	$(document).ready(function() {
+		login_screen();
+	});
+});
+
+</script>
+
+</body>
+</html>

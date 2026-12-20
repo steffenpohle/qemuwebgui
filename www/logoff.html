@@ -1,0 +1,40 @@
+<html>
+<head>
+	<title>QEMU Management</title>
+    <meta charset="utf-8">  
+	<script src="jquery-3.1.0.min.js"></script>
+	<script src="gui/guiwindow.js"></script>
+	<script src="gui/gui.js"></script>
+	<script src="helperfunctions.js"></script>
+	<link rel="stylesheet" href="default.css">
+	<link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+
+<script>
+	
+$(document).ready(function() {
+    $.ajax({
+        type: "POST",
+        url: "logoff",
+        data: JSON.stringify({}),
+        success: function(response)
+        {
+            console.log ("login_btnok: response:" + response);
+            var jsonData = {};
+            
+			redirect("index.html");
+       },
+       error: function(error) {
+			console.log ("ajax error");
+	   }
+	});
+});
+
+
+
+</script>
+
+</body>
+</html>
+

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ISOs</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="helperfunctions.js"></script>
+    <script src="iso.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body>
+    <div id="menu" class="navbar"></div>
+    <main class="management-page">
+        <h1>ISOs</h1>
+        <div class="page-actions">
+            <button id="iso-reload" type="button">Reload</button>
+        </div>
+        <section class="window" aria-labelledby="iso-list-heading">
+            <div class="windowHead" id="iso-list-heading">ISO files</div>
+            <div class="windowClient">
+                <div id="iso-list"></div>
+                <div id="iso-status" class="status-text" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

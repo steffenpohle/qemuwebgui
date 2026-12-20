@@ -1,0 +1,7 @@
+qemuwebgui.conf
+config.h
+*.tgz
+*.o
+.depend
+qemuwebgui
+assets.obj

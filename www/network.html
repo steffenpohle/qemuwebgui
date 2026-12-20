@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VDE switches</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="helperfunctions.js"></script>
+    <script src="network.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body>
+    <div id="menu" class="navbar"></div>
+    <main class="management-page">
+        <h1>VDE switches</h1>
+        <div class="page-actions">
+            <button id="network-add" type="button">New switch</button>
+            <button id="network-reload" type="button">Reload</button>
+        </div>
+        <section class="window" aria-labelledby="network-list-heading">
+            <div class="windowHead" id="network-list-heading">Configured switches</div>
+            <div class="windowClient">
+                <div id="network-list" class="switch-list" aria-live="polite"></div>
+                <div id="network-status" class="status-text" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+
+        <section id="network-detail" class="window" hidden aria-labelledby="network-detail-heading">
+            <div class="windowHead switch-detail-head">
+                <span id="network-detail-heading">Switch status</span>
+                <div class="detail-actions">
+                    <button id="network-edit" type="button">Edit</button>
+                    <button id="network-start" type="button">Start</button>
+                    <button id="network-stop" type="button">Stop</button>
+                    <button id="network-delete" type="button">Delete</button>
+                    <button id="network-close-detail" type="button">Close</button>
+                </div>
+            </div>
+            <div class="windowClient">
+                <div class="switch-overview-grid">
+                    <div class="switch-overview-card">
+                        <h3>Status</h3>
+                        <p>Switch application: <span id="network-switch-status"></span></p>
+                        <p>Exit code: <span id="network-switch-exit-code"></span></p>
+                        <p>Automatic start: <span id="network-auto-start"></span></p>
+                        <p>Automatic restarts: <span id="network-restart-summary"></span></p>
+                    </div>
+                    <div class="switch-overview-card">
+                        <h3>Virtual machines using this switch</h3>
+                        <div id="network-vms"></div>
+                    </div>
+                </div>
+                <h3>Plugs</h3>
+                <div id="network-plugs"></div>
+                <div id="network-output"></div>
+            </div>
+        </section>
+
+        <section id="network-editor" class="window" hidden aria-labelledby="network-editor-heading">
+            <div class="windowHead" id="network-editor-heading">Switch configuration</div>
+            <div class="windowClient">
+                <form id="network-form">
+                    <input id="network-original-name" type="hidden">
+                    <div class="form-grid">
+                        <label for="network-name">Name
+                            <input id="network-name" type="text" required>
+                        </label>
+                        <label for="network-command">Executable
+                            <input id="network-command" type="text" required>
+                        </label>
+                        <label class="form-wide" for="network-arguments">Arguments
+                            <textarea id="network-arguments" rows="3"></textarea>
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="network-start-on-application-start" type="checkbox">
+                            Start this switch on application start
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="network-keep-running-on-exit" type="checkbox">
+                            Keep this switch and its plugs running after management stops (reattach on restart)
+                        </label>
+                        <label class="form-checkbox">
+                            <input id="network-restart-on-failure" type="checkbox">
+                            Restart this switch after failure (up to five times)
+                        </label>
+                    </div>
+                    <div class="plug-editor-heading">
+                        <h3>Plugs</h3>
+                        <button id="network-add-plug" type="button">Add plug</button>
+                    </div>
+                    <div id="network-plug-editor"></div>
+                    <div class="form-actions">
+                        <button id="network-cancel" type="button">Cancel</button>
+                        <button type="submit">Save configuration</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+</body>
+</html>
