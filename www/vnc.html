@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VNC viewer</title>
+    <script src="jquery-3.1.0.min.js"></script>
+    <script src="vnc.js"></script>
+    <link rel="stylesheet" href="default.css">
+</head>
+<body class="vnc-viewer">
+    <main class="management-page vnc-page">
+        <h1 id="vnc-heading">VNC viewer</h1>
+        <div class="vnc-toolbar">
+            <button id="vnc-connect" type="button">Connect</button>
+            <button id="vnc-disconnect" type="button" disabled>Disconnect</button>
+            <span id="vnc-status" class="status-text" role="status" aria-live="polite">
+                Connecting to the virtual machine...
+            </span>
+        </div>
+        <section class="window" aria-label="Virtual machine display">
+            <div class="windowClient vnc-screen">
+                <canvas id="vnc-canvas" tabindex="0"
+                        aria-label="Virtual machine screen. Focus this screen to send keyboard input."></canvas>
+            </div>
+        </section>
+        <p class="status-text">Click the screen to send keyboard and mouse input.</p>
+    </main>
+</body>
+</html>

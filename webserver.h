@@ -40,6 +40,14 @@ class MyWebServer : public WebServer {
                          JSONParse *jp);
         int API_ControlQEMU(WebRequestBuffer *rqbuffer, WebServerClient *webclient,
                             JSONParse *jp, bool start);
+        int API_VNCConnect(WebRequestBuffer *rqbuffer,
+                           WebServerClient *webclient, JSONParse *jp);
+        int API_VNCFrame(WebRequestBuffer *rqbuffer,
+                         WebServerClient *webclient, JSONParse *jp);
+        int API_VNCInput(WebRequestBuffer *rqbuffer,
+                         WebServerClient *webclient, JSONParse *jp);
+        int API_VNCDisconnect(WebRequestBuffer *rqbuffer,
+                              WebServerClient *webclient, JSONParse *jp);
         int API_GetQEMUImages(WebRequestBuffer *rqbuffer,
                               WebServerClient *webclient);
         int API_CreateQEMUDisk(WebRequestBuffer *rqbuffer,

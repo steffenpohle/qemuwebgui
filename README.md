@@ -12,7 +12,7 @@ the recommended service manager.
 
 Required libraries:
 
-- `libsdl-dev`
+- `libsll-dev`
 - `libarchive`
 - [`libUDPTCPNetwork`](https://www.gulpe.de/gitea/steffen/libUDPTCPNetwork)
 
@@ -20,6 +20,7 @@ Required libraries:
 - Support for x86-64 and AArch64 virtual machines.
 - Configure CPU cores, memory, KVM acceleration, and display options.
 - VNC displays for local or remote access, with optional password protection.
+- Open an interactive browser VNC viewer for running VMs.
 - Automatic VM start at application startup.
 - Automatic VM restart after a process failure, up to five attempts.
 - Disk images attached to virtual machines, including disk creation and resizing.
@@ -37,6 +38,7 @@ Required libraries:
 
 ![QEMU01](./screenshots/QEmuWebGui-QEMU01.png)
 ![Switch01](./screenshots/QEmuWebGui-Switch01.png)
+![VNC01](./screenshots/QEmuWebGui-VNC01.png)
 
 ## SSH tunnel setup
 
@@ -60,6 +62,7 @@ Build the application with:
 - POSIX threads
 - `objcopy`
 - `tar`
+- The libvncclient and libpng development libraries, with `pkg-config`
 - `libsdl-dev`
 - The [`UDPTCPNetwork` development headers and library](https://www.gulpe.de/gitea/steffen/libUDPTCPNetwork)
 - The libarchive development library

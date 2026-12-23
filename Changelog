@@ -5,6 +5,9 @@ ToDo:
 ChangeLog:
 ===========
 
+2026-12-23:
+- added vnc viewer over web.
+
 2026-12-20:
 - configuring and starting QEMU works
 - configuring and starting VDE swithces works.

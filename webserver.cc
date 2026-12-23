@@ -79,6 +79,8 @@ int MyWebServer::HandleRequest (WebRequestBuffer *requestbuffer, WebServerClient
 
     if (requestbuffer == NULL || webclient == NULL) return 0;
     request = requestbuffer->GetRequest();
+    const std::string::size_type queryStart = request.find('?');
+    if (queryStart != std::string::npos) request.erase(queryStart);
     requestbuffer->GetRequestCmdObj(&cmd, &obj, &jp);
     bufferlen = requestbuffer->GetBuffer(&buffer, &buffersize);
     buffer[bufferlen] = 0;
@@ -249,6 +251,22 @@ int MyWebServer::HandleRequest (WebRequestBuffer *requestbuffer, WebServerClient
 
     else if (request.compare("/stop/qemu") == 0) {
         API_ControlQEMU(requestbuffer, webclient, &jp, false);
+    }
+
+    else if (request.compare("/vnc/connect") == 0) {
+        API_VNCConnect(requestbuffer, webclient, &jp);
+    }
+
+    else if (request.compare("/vnc/frame") == 0) {
+        API_VNCFrame(requestbuffer, webclient, &jp);
+    }
+
+    else if (request.compare("/vnc/input") == 0) {
+        API_VNCInput(requestbuffer, webclient, &jp);
+    }
+
+    else if (request.compare("/vnc/disconnect") == 0) {
+        API_VNCDisconnect(requestbuffer, webclient, &jp);
     }
 
     else if (request.compare("/get/sshkey") == 0) {

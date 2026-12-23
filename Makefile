@@ -2,7 +2,7 @@
 
 APP=qemuwebgui
 DEPENDFILE=.depend
-VERSION=0.0.6
+VERSION=0.0.7
 
 #
 # default configuration
@@ -30,12 +30,12 @@ VMISO_PATH=/VM/ISO
 #
 WWW_FILES=$(shell find www -type f)
 CXX=g++
-CXXFLAGS= -pthread -ggdb -fPIC -Wall  -std=c++11 $(masterlibs)
-LDFLAGS= -pthread -lm -lc -lUDPTCPNetwork -larchive
+CXXFLAGS= -pthread -ggdb -fPIC -Wall  -std=c++11 $(masterlibs) $(shell pkg-config --cflags libvncclient libpng)
+LDFLAGS= -pthread -lm -lc -lUDPTCPNetwork -larchive $(shell pkg-config --libs libvncclient libpng)
 #
 #
 #
-OBJAPP= assets.obj configuration.o webserver.o webusers.o main.o inmemorytar.o inmemoryfile.o buffer.o runapp.o net-vdeswitch.o qemu.o webservervdeswitch.o webserverqemu.o webserverdisk.o webserveriso.o
+OBJAPP= assets.obj configuration.o webserver.o webusers.o main.o inmemorytar.o inmemoryfile.o buffer.o runapp.o net-vdeswitch.o qemu.o webservervdeswitch.o webserverqemu.o webserverdisk.o webserveriso.o webservervnc.o
 ARCH=$(shell uname -m)
 
 all: dep $(OBJAPP) $(APP)

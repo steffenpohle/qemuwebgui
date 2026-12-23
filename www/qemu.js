@@ -177,6 +177,8 @@ function qemuShowDetails(machine) {
                 : "Configured");
     document.getElementById("qemu-start").disabled = !!machine.running;
     document.getElementById("qemu-stop").disabled = !machine.running;
+    document.getElementById("qemu-vnc").disabled =
+        !machine.running || config.display !== "vnc";
 
     var commandLine = document.getElementById("qemu-command-line");
     commandLine.replaceChildren();
@@ -1079,6 +1081,11 @@ $(document).ready(function() {
     });
     document.getElementById("qemu-stop").addEventListener("click", function() {
         qemuControl("stop");
+    });
+    document.getElementById("qemu-vnc").addEventListener("click", function() {
+        if (!qemuSelectedName) return;
+        window.open("vnc.html?name=" + encodeURIComponent(qemuSelectedName),
+            "_blank", "noopener");
     });
     document.getElementById("qemu-delete").addEventListener("click", qemuDelete);
     document.getElementById("qemu-close-detail").addEventListener("click", qemuHideDetails);

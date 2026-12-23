@@ -498,6 +498,36 @@ hr {
   flex-wrap: wrap;
 }
 
+.vnc-page {
+  max-width: 1500px;
+}
+
+body.vnc-viewer {
+  padding-left: 28px;
+}
+
+.vnc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.vnc-screen {
+  min-height: 240px;
+  overflow: auto;
+  background: #08090a;
+  text-align: center;
+}
+
+.vnc-screen canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  outline: none;
+}
+
 .plug-editor-heading {
   margin: 18px 0 10px;
 }
@@ -667,6 +697,10 @@ hr {
     padding-right: 20px;
   }
 
+  body.vnc-viewer {
+    padding-left: 20px;
+  }
+
   #menu.navbar {
     width: var(--side-width-compact);
     align-items: center;
@@ -704,6 +738,10 @@ hr {
 @media (max-width: 520px) {
   body {
     padding: 16px 12px 24px calc(var(--side-width-compact) + 12px);
+  }
+
+  body.vnc-viewer {
+    padding-left: 12px;
   }
 
   #menu.navbar {
