@@ -36,7 +36,7 @@ function vncRequest(url, data) {
 function vncSendInput(data) {
     if (!vncSessionId || vncStopped) return;
     data.session = vncSessionId;
-    vncRequest("/vnc/input", data).then(function(response) {
+    vncRequest("vnc/input", data).then(function(response) {
         if (!response || response.result !== "success") {
             vncSetStatus(response && response.message
                 ? response.message : "Could not send input to the VNC server.", true);
@@ -110,7 +110,7 @@ function vncDisconnect() {
     var session = vncSessionId;
     vncSessionId = "";
     vncUpdateControls();
-    vncRequest("/vnc/disconnect", { session: session }).catch(function() {
+    vncRequest("vnc/disconnect", { session: session }).catch(function() {
         vncSetStatus("Could not contact the server to disconnect.", true);
     });
     vncSetStatus("Disconnected.", false);
@@ -118,7 +118,7 @@ function vncDisconnect() {
 
 function vncPollFrame(generation) {
     if (generation !== vncGeneration || vncStopped || !vncSessionId) return;
-    vncRequest("/vnc/frame", { session: vncSessionId }).then(function(response) {
+    vncRequest("vnc/frame", { session: vncSessionId }).then(function(response) {
         if (generation !== vncGeneration || vncStopped) return;
         if (!response || response.result !== "success" || !response.image) {
             vncSetStatus(response && response.message
@@ -182,13 +182,13 @@ function vncConnect() {
     vncSetStatus("Connecting to the virtual machine...", false);
 
     var cleanup = oldSession
-        ? vncRequest("/vnc/disconnect", { session: oldSession })
+        ? vncRequest("vnc/disconnect", { session: oldSession })
         : Promise.resolve();
     cleanup.catch(function() {
         vncSetStatus("Could not close the previous VNC session; retrying.", true);
     }).then(function() {
         if (generation !== vncGeneration) return null;
-        return vncRequest("/vnc/connect", { name: vncMachineName });
+        return vncRequest("vnc/connect", { name: vncMachineName });
     }).then(function(response) {
         if (generation !== vncGeneration || !response) return;
         if (response.result !== "success" || !response.session) {
@@ -285,7 +285,7 @@ $(document).ready(function() {
 
     window.addEventListener("pagehide", function() {
         if (!vncSessionId) return;
-        navigator.sendBeacon("/vnc/disconnect",
+        navigator.sendBeacon("vnc/disconnect",
             new Blob([JSON.stringify({ session: vncSessionId })],
                 { type: "application/json" }));
     });
