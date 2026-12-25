@@ -5,6 +5,7 @@ var qemuIsoImages = [];
 var qemuSelectedName = "";
 var qemuImagesToDelete = [];
 var qemuSaveInProgress = false;
+var qemuCloneInProgress = false;
 var qemuCreateNewDiskValue = "__create_new_disk__";
 
 function qemuSetStatus(message, isError) {
@@ -621,6 +622,212 @@ function qemuNextVncPort(exceptName) {
     return 5900;
 }
 
+function qemuNextCloneName(name) {
+    var candidate = name + "-copy";
+    var suffix = 2;
+    while (qemuFind(candidate)) {
+        candidate = name + "-copy-" + suffix;
+        ++suffix;
+    }
+    return candidate;
+}
+
+function qemuCloneDiskName(vmName, diskIndex, sourceName) {
+    var extensionIndex = sourceName.lastIndexOf(".");
+    var extension = extensionIndex >= 0 ? sourceName.substring(extensionIndex) : "";
+    var prefix = vmName.replace(/[^A-Za-z0-9_-]/g, "-")
+        .replace(/-+/g, "-").substring(0, 80).replace(/-+$/g, "") || "vm";
+    var base = prefix + "-disk-" + diskIndex;
+    var candidate = base + extension;
+    var suffix = 1;
+    while (qemuDiskImages.some(function(image) { return image.name === candidate; })) {
+        candidate = base + "-" + suffix + extension;
+        ++suffix;
+    }
+    return candidate;
+}
+
+function qemuSetCloneInProgress(isCloning) {
+    qemuCloneInProgress = isCloning;
+    [
+        "qemu-add", "qemu-reload", "qemu-edit", "qemu-clone", "qemu-start",
+        "qemu-stop", "qemu-vnc", "qemu-delete"
+    ].forEach(function(id) {
+        var button = document.getElementById(id);
+        if (isCloning) {
+            button.dataset.qemuClonePreviousDisabled = button.disabled ? "1" : "0";
+            button.disabled = true;
+        } else if (button.dataset.qemuClonePreviousDisabled !== undefined) {
+            button.disabled = button.dataset.qemuClonePreviousDisabled === "1";
+            delete button.dataset.qemuClonePreviousDisabled;
+        }
+    });
+}
+
+function qemuClone() {
+    var source = qemuFind(qemuSelectedName);
+    if (!source || qemuCloneInProgress) return;
+    var name = window.prompt("Name for the cloned virtual machine:",
+        qemuNextCloneName(source.name));
+    if (name === null) return;
+    name = name.trim();
+    if (!name || qemuFind(name)) {
+        qemuSetStatus(name
+            ? "A virtual machine with that name already exists."
+            : "Enter a name for the cloned virtual machine.", true);
+        return;
+    }
+    var keepMacAddresses = window.confirm(
+        "Keep the source virtual machine's MAC addresses? Choose Cancel to assign new addresses.");
+    if (qemuMachines.some(function(machine) { return machine.running; })) {
+        qemuSetStatus("Stop all virtual machines before cloning disks.", true);
+        return;
+    }
+
+    var cloneConfig = JSON.parse(JSON.stringify(source.config || {}));
+    cloneConfig.name = name;
+    if (cloneConfig.display === "vnc") {
+        var availablePort = false;
+        for (var port = 5900; port <= 5999; ++port) {
+            if (!qemuMachines.some(function(machine) {
+                return machine.config && machine.config.display === "vnc" &&
+                    (machine.config.vnc_port || 5900) === port;
+            })) {
+                availablePort = true;
+                break;
+            }
+        }
+        if (!availablePort) {
+            qemuSetStatus("No unused VNC port is available for the clone.", true);
+            return;
+        }
+        cloneConfig.vnc_port = qemuNextVncPort(name);
+    }
+    var networks = cloneConfig.networkInterfaces || [];
+    if (!keepMacAddresses) {
+        var usedMacAddresses = qemuCollectUsedMacAddresses("");
+        for (var networkIndex = 0; networkIndex < networks.length; ++networkIndex) {
+            var network = networks[networkIndex];
+            if (!network.macAddress) continue;
+            var newMacAddress = qemuNextMacAddress(usedMacAddresses);
+            if (!newMacAddress) {
+                qemuSetStatus("Could not assign a unique MAC address to the clone.", true);
+                return;
+            }
+            network.macAddress = newMacAddress;
+        }
+    }
+
+    var disks = cloneConfig.diskImages || [];
+    var copyByPath = Object.create(null);
+    var copies = [];
+    for (var diskIndex = 0; diskIndex < disks.length; ++diskIndex) {
+        var disk = disks[diskIndex];
+        if (disk.device === "cdrom") continue;
+        var sourceImage = qemuDiskImages.find(function(image) {
+            return image.path === disk.path;
+        });
+        if (!sourceImage) {
+            qemuSetStatus("Could not find disk image " +
+                (disk.name || disk.path || "") +
+                " in the configured VM disk folder; no clone was created.", true);
+            return;
+        }
+        var copy = copyByPath[disk.path];
+        if (!copy) {
+            copy = {
+                sourceName: sourceImage.name,
+                name: qemuCloneDiskName(name, diskIndex, sourceImage.name),
+                format: sourceImage.format,
+                path: disk.path.substring(0, disk.path.lastIndexOf("/") + 1)
+            };
+            copyByPath[disk.path] = copy;
+            copies.push(copy);
+        }
+        disk.path = copy.path + copy.name;
+        disk.name = copy.name;
+        disk.managed = 1;
+        disk.managed_owner = name;
+    }
+
+    qemuSetCloneInProgress(true);
+    var createdCopies = [];
+    function finishCloneFailure(message) {
+        var cleanupFailed = false;
+        function removeNext(index) {
+            if (index >= createdCopies.length) {
+                qemuSetCloneInProgress(false);
+                qemuSetStatus(message + (cleanupFailed
+                    ? " Some copied disk images could not be removed; check the disk folder."
+                    : ""), true);
+                return;
+            }
+            qemuRequest("delete/disk", { name: createdCopies[index] },
+                function() {
+                    qemuDiskImages = qemuDiskImages.filter(function(image) {
+                        return image.name !== createdCopies[index];
+                    });
+                    removeNext(index + 1);
+                },
+                function() {
+                    cleanupFailed = true;
+                    removeNext(index + 1);
+                });
+        }
+        removeNext(0);
+    }
+    function saveClone() {
+        var machines = qemuMachines.map(function(machine) {
+            return machine.config;
+        });
+        machines.push(cloneConfig);
+        qemuSetStatus("Saving cloned virtual machine...", false);
+        qemuRequest("set/qemu", { machines: machines }, function() {
+            qemuSetCloneInProgress(false);
+            qemuSelectedName = name;
+            qemuSetStatus("Virtual machine cloned successfully.", false);
+            qemuLoad(true, true);
+        }, function() {
+            finishCloneFailure("Could not save the cloned virtual machine.");
+        });
+    }
+    function copyNext(index) {
+        if (index >= copies.length) {
+            saveClone();
+            return;
+        }
+        var copy = copies[index];
+        qemuSetStatus("Copying virtual disk " + (index + 1) + " of " +
+            copies.length + "...", false);
+        qemuRequest("copy/disk", {
+            name: copy.sourceName,
+            new_name: copy.name
+        }, function(response) {
+            var requestedPath = copy.path + copy.name;
+            var copiedName = response.name || copy.name;
+            copy.name = copiedName;
+            createdCopies.push(copiedName);
+            disks.forEach(function(disk) {
+                if (disk.path !== requestedPath) return;
+                disk.path = copy.path + copiedName;
+                disk.name = copiedName;
+                disk.managed = 1;
+                disk.managed_owner = name;
+            });
+            qemuDiskImages.push({
+                name: copiedName,
+                path: copy.path + copiedName,
+                format: copy.format,
+                can_delete: 1
+            });
+            copyNext(index + 1);
+        }, function() {
+            finishCloneFailure("Could not copy a virtual disk. Ensure all VMs are stopped and the disk folder is writable.");
+        });
+    }
+    copyNext(0);
+}
+
 function qemuUpdateDisplayFields() {
     var mode = document.getElementById("qemu-display").value;
     var remote = mode === "vnc-remote-password" || mode === "vnc-remote-open";
@@ -1076,6 +1283,7 @@ $(document).ready(function() {
         var selected = qemuFind(qemuSelectedName);
         if (selected) qemuShowEditor(selected);
     });
+    document.getElementById("qemu-clone").addEventListener("click", qemuClone);
     document.getElementById("qemu-start").addEventListener("click", function() {
         qemuControl("start");
     });

@@ -17,6 +17,8 @@ Required libraries:
 - [`libUDPTCPNetwork`](https://www.gulpe.de/gitea/steffen/libUDPTCPNetwork)
 
 - Create, edit, start, and stop QEMU virtual machines.
+- Clone virtual machines with independent copies of their virtual disks and an
+  option to retain the source MAC addresses.
 - Support for x86-64 and AArch64 virtual machines.
 - Configure CPU cores, memory, KVM acceleration, and display options.
 - VNC displays for local or remote access, with optional password protection.
