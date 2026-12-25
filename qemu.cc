@@ -663,12 +663,6 @@ bool readDeletionPaths(JSONParse *request, std::vector<std::string>& paths) {
 
 bool canDeleteDisks(const std::vector<std::string>& paths,
                     std::list<QEMU>& updatedMachines) {
-    if (!paths.empty()) {
-        for (std::list<QEMU>::iterator machine = qemus.begin();
-             machine != qemus.end(); ++machine) {
-            if (machine->IsRunning()) return false;
-        }
-    }
     const std::string diskDirectory = normalizedDirectory(config.GetVMDiskPath()) + "/";
     for (std::vector<std::string>::const_iterator path = paths.begin();
          path != paths.end(); ++path) {

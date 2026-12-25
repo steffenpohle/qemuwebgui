@@ -4,6 +4,8 @@ ToDo:
 
 ChangeLog:
 ===========
+2026-12-25:
+- disk management fixed. Deletion works as long as image is not used.
 
 2026-12-23:
 - added vnc viewer over web.

@@ -19,8 +19,8 @@ int MyWebServer::API_DeleteDisk(WebRequestBuffer *rqbuffer,
     response.AddObject("result", deleted ? "success" : "error");
     if (!deleted) {
         response.AddObject("message",
-            "Could not delete the disk image. Ensure no VM uses it, all VMs "
-            "are stopped, and the disk folder is writable.");
+            "Could not delete the disk image. Ensure no VM uses it and the "
+            "disk folder is writable.");
     }
     if (webclient->SendResponseData(rqbuffer, response.ToString(), "") != 1) return 0;
     return 1;
