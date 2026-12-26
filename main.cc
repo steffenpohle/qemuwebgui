@@ -121,6 +121,7 @@ int main (int argc, char **argv) {
     pthread_create(&thr_webserver, NULL, &webserver_thread, NULL);
 
 	while (isrunning) {
+		usleep (250000);
 	}
 	pthread_join(thr_webserver, NULL);
 	return 0;
