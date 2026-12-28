@@ -1,9 +1,20 @@
 ToDo:
 ======
-- everything
+- qemu monitoring socket:
+  enabling this should allow us to do some interesting stuff.
+  first adding a terminal window to this feature.
+  online adding and connection network interfaces.
+  online attaching cdroms
+  soft poweroff with the stop button
+- enabling some monitoring functions to the vde switches
+- web: qemu opening the vnc screen should be in the list besides
+  the running status.
 
 ChangeLog:
 ===========
+2026-12-28:
+- fixed some UI issues with predefined numbers (QEMU: memory, disk size)
+
 2026-12-26:
 - main thread took 100% cpu load. Within an unnessesary loop.
 

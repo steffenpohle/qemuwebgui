@@ -70,13 +70,16 @@
                         <label for="qemu-cores">Number of cores
                             <input id="qemu-cores" type="number" min="1" max="256" step="1" required>
                         </label>
-                        <label for="qemu-memory">Memory
-                            <select id="qemu-memory" required>
+                        <label for="qemu-memory">Memory (MB)
+                            <select id="qemu-memory-preset" aria-label="Memory preset">
+                                <option value="">Select a preset</option>
                                 <option value="1024">1 GB</option>
                                 <option value="2048">2 GB</option>
                                 <option value="4096">4 GB</option>
                                 <option value="8192">8 GB</option>
                             </select>
+                            <input id="qemu-memory" type="number" min="64" max="1048576"
+                                   step="1" required>
                         </label>
                         <label class="form-checkbox">
                             <input id="qemu-kvm-enabled" type="checkbox">
@@ -124,13 +127,6 @@
                         <button id="qemu-add-disk" type="button">Add disk</button>
                     </div>
                     <div id="qemu-disk-editor"></div>
-                    <datalist id="qemu-disk-size-presets">
-                        <option value="512M"></option>
-                        <option value="1G"></option>
-                        <option value="4G"></option>
-                        <option value="16G"></option>
-                        <option value="32G"></option>
-                    </datalist>
                     <div class="form-actions">
                         <button id="qemu-cancel" type="button">Cancel</button>
                         <button type="submit">Save configuration</button>

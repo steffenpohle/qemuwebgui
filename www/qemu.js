@@ -456,12 +456,35 @@ function qemuAddDiskRow(disk) {
 
     var sizeLabel = document.createElement("label");
     sizeLabel.textContent = "New disk size";
+    var sizePreset = document.createElement("select");
+    sizePreset.className = "qemu-disk-size-preset";
+    sizePreset.setAttribute("aria-label", "Disk size preset");
+    [
+        ["", "Select a preset"],
+        ["512M", "512 MB"],
+        ["1G", "1 GB"],
+        ["4G", "4 GB"],
+        ["16G", "16 GB"],
+        ["32G", "32 GB"]
+    ].forEach(function(data) {
+        var option = document.createElement("option");
+        option.value = data[0];
+        option.textContent = data[1];
+        sizePreset.appendChild(option);
+    });
     var sizeInput = document.createElement("input");
     sizeInput.className = "qemu-disk-size";
     sizeInput.type = "text";
-    sizeInput.setAttribute("list", "qemu-disk-size-presets");
     sizeInput.placeholder = "e.g. 512M or 20G";
     sizeInput.value = disk.size || (disk.size_gib ? disk.size_gib + "G" : "20G");
+    sizePreset.value = sizeInput.value;
+    sizePreset.addEventListener("change", function() {
+        if (sizePreset.value) sizeInput.value = sizePreset.value;
+    });
+    sizeInput.addEventListener("input", function() {
+        sizePreset.value = "";
+    });
+    sizeLabel.appendChild(sizePreset);
     sizeLabel.appendChild(sizeInput);
     row.appendChild(sizeLabel);
 
@@ -862,21 +885,10 @@ function qemuShowEditor(machine) {
     document.getElementById("qemu-name").value = config.name || "";
     architectureSelect.value = architecture;
     document.getElementById("qemu-cores").value = config.cores || 2;
-    var memorySelect = document.getElementById("qemu-memory");
-    Array.prototype.slice.call(memorySelect.options).forEach(function(option) {
-        if (option.dataset.configured) option.remove();
-    });
-    var configuredMemory = String(config.memory || 2048);
-    if (!Array.prototype.some.call(memorySelect.options, function(option) {
-        return option.value === configuredMemory;
-    })) {
-        var customMemory = document.createElement("option");
-        customMemory.value = configuredMemory;
-        customMemory.textContent = configuredMemory + " MB (configured)";
-        customMemory.dataset.configured = "1";
-        memorySelect.appendChild(customMemory);
-    }
-    memorySelect.value = configuredMemory;
+    var memoryValue = config.memory || 2048;
+    document.getElementById("qemu-memory").value = memoryValue;
+    document.getElementById("qemu-memory-preset").value =
+        String(memoryValue);
     document.getElementById("qemu-kvm-enabled").checked =
         !!Number(config.kvm_enabled);
     document.getElementById("qemu-start-on-application-start").checked =
@@ -1304,6 +1316,12 @@ $(document).ready(function() {
     });
     document.getElementById("qemu-add-disk").addEventListener("click", function() {
         qemuAddDiskRow({ device: "virtio" });
+    });
+    document.getElementById("qemu-memory-preset").addEventListener("change", function() {
+        if (this.value) document.getElementById("qemu-memory").value = this.value;
+    });
+    document.getElementById("qemu-memory").addEventListener("input", function() {
+        document.getElementById("qemu-memory-preset").value = "";
     });
     document.getElementById("qemu-display").addEventListener("change", qemuUpdateDisplayFields);
     document.getElementById("qemu-form").addEventListener("submit", qemuSave);
