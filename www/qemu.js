@@ -386,6 +386,100 @@ function qemuGetDiskImages(type) {
     return type === "cdrom" ? qemuIsoImages : qemuDiskImages;
 }
 
+function qemuDiskFormatFromName(name) {
+    var extension = (typeof name === "string"
+        ? name.match(/\.[^.\/\\]+$/) : null) || [""];
+    extension = extension[0].toLowerCase();
+    var formats = {
+        ".qcow2": "qcow2",
+        ".qcow": "qcow",
+        ".vmdk": "vmdk",
+        ".vdi": "vdi",
+        ".vhdx": "vhdx",
+        ".img": "raw",
+        ".raw": "raw",
+        ".iso": "raw"
+    };
+    return formats[extension] || "";
+}
+
+function qemuDiskConnectionFromConfig(disk, diskType) {
+    var validConnections = ["ide", "sata", "scsi", "usb", "virtio", "custom"];
+    if (validConnections.indexOf(disk.connection) !== -1 &&
+        (disk.connection !== "virtio" || diskType === "disk")) {
+        return disk.connection;
+    }
+
+    var deviceModel = (disk.device_model || "").toLowerCase();
+    var controller = (disk.controller_device || "").toLowerCase();
+    var driveInterface = (disk.drive_interface || "").toLowerCase();
+    if (deviceModel.indexOf("usb-") === 0 || controller.indexOf("xhci") !== -1) {
+        return "usb";
+    }
+    if (controller.indexOf("ahci") !== -1) return "sata";
+    if (deviceModel.indexOf("scsi-") === 0 ||
+        controller.indexOf("scsi") !== -1 || driveInterface === "scsi" ||
+        disk.device === "scsi") {
+        return "scsi";
+    }
+    if (driveInterface === "ide") return "ide";
+    if (driveInterface === "virtio") {
+        return diskType === "disk" ? "virtio" : "custom";
+    }
+    if (driveInterface && driveInterface !== "none") return "custom";
+    if (deviceModel.indexOf("virtio-") === 0) {
+        return diskType === "disk" ? "virtio" : "custom";
+    }
+    if (driveInterface === "none") return "custom";
+    if (disk.device === "virtio") {
+        return diskType === "disk" ? "virtio" : "custom";
+    }
+    if (disk.device === "cdrom" || disk.device === "ide" ||
+        /^hd[a-z][0-9]*$/i.test(disk.device || "")) {
+        return "ide";
+    }
+    if (driveInterface || disk.device_model || disk.device_options ||
+        disk.controller_device) return "custom";
+    return diskType === "cdrom" ? "ide" : "virtio";
+}
+
+function qemuDiskConnectionSettings(connection, diskType, index) {
+    var settings = {
+        connection: connection,
+        device: diskType === "cdrom" ? "cdrom" : "virtio"
+    };
+    if (connection === "ide") {
+        if (diskType === "disk") settings.device = "ide";
+    } else if (connection === "sata" || connection === "scsi" ||
+        connection === "usb") {
+        var driveId = "drive" + index;
+        settings.drive_interface = "none";
+        settings.drive_id = driveId;
+        settings.drive_options = "media=" +
+            (diskType === "cdrom" ? "cdrom" : "disk");
+        if (connection === "sata") {
+            var sataId = "sata" + index;
+            settings.controller_device = "ahci,id=" + sataId;
+            settings.device_model = diskType === "cdrom" ? "ide-cd" : "ide-hd";
+            settings.device_options =
+                "drive=" + driveId + ",bus=" + sataId + ".0";
+        } else if (connection === "scsi") {
+            var scsiId = "scsi" + index;
+            settings.controller_device = "virtio-scsi-pci,id=" + scsiId;
+            settings.device_model = diskType === "cdrom" ? "scsi-cd" : "scsi-hd";
+            settings.device_options =
+                "drive=" + driveId + ",bus=" + scsiId + ".0";
+        } else {
+            var usbId = "usb" + index;
+            settings.controller_device = "qemu-xhci,id=" + usbId;
+            settings.device_model = "usb-storage";
+            settings.device_options =
+                "drive=" + driveId + ",bus=" + usbId + ".0";
+        }
+    }
+    return settings;
+}
+
 function qemuPopulateDiskImages(row, type, selectedPath, selectedFormat) {
     var select = row.querySelector(".qemu-disk-image");
     select.replaceChildren();
@@ -399,7 +493,8 @@ function qemuPopulateDiskImages(row, type, selectedPath, selectedFormat) {
         var option = document.createElement("option");
         option.value = image.path;
         option.textContent = image.name;
-        option.dataset.format = image.format;
+        option.dataset.format =
+            qemuDiskFormatFromName(image.name) || image.format || "";
         option.dataset.name = image.name;
         option.dataset.canDelete = type === "disk" && image.can_delete ? "1" : "0";
         select.appendChild(option);
@@ -416,11 +511,26 @@ function qemuPopulateDiskImages(row, type, selectedPath, selectedFormat) {
         var missing = document.createElement("option");
         missing.value = selectedPath;
         missing.textContent = selectedPath;
-        missing.dataset.format = selectedFormat || (type === "cdrom" ? "raw" : "qcow2");
+        missing.dataset.format =
+            selectedFormat || qemuDiskFormatFromName(selectedPath) || "";
         missing.dataset.canDelete = "0";
         select.appendChild(missing);
     }
     select.value = selectedPath || "";
+    var selectedOption = select.options[select.selectedIndex];
+    var formatSelect = row.querySelector(".qemu-disk-format");
+    var format = selectedFormat || (selectedOption && selectedOption.dataset.format);
+    if (format && formatSelect) {
+        if (!Array.prototype.some.call(formatSelect.options, function(option) {
+            return option.value === format;
+        })) {
+            var customFormat = document.createElement("option");
+            customFormat.value = format;
+            customFormat.textContent = format;
+            formatSelect.appendChild(customFormat);
+        }
+        formatSelect.value = format;
+    }
 }
 
 function qemuAddDiskRow(disk) {
@@ -447,6 +557,13 @@ function qemuAddDiskRow(disk) {
     typeSelect.value = diskType;
     typeLabel.appendChild(typeSelect);
     row.appendChild(typeLabel);
+
+    var connectionLabel = document.createElement("label");
+    connectionLabel.textContent = "Connection / driver";
+    var connectionSelect = document.createElement("select");
+    connectionSelect.className = "qemu-disk-connection";
+    connectionLabel.appendChild(connectionSelect);
+    row.appendChild(connectionLabel);
 
     var imageLabel = document.createElement("label");
     imageLabel.textContent = "Image";
@@ -490,7 +607,7 @@ function qemuAddDiskRow(disk) {
     row.appendChild(sizeLabel);
 
     var formatLabel = document.createElement("label");
-    formatLabel.textContent = "New image format";
+    formatLabel.textContent = "Image format";
     var formatSelect = document.createElement("select");
     formatSelect.className = "qemu-disk-format";
     [
@@ -561,6 +678,31 @@ function qemuAddDiskRow(disk) {
     advanced.appendChild(advancedHelp);
     row.appendChild(advanced);
 
+    function updateConnectionOptions(selectedConnection) {
+        connectionSelect.replaceChildren();
+        [
+            ["ide", "IDE / ATA"],
+            ["sata", "SATA (AHCI)"],
+            ["scsi", "SCSI"],
+            ["usb", "USB"],
+            ["virtio", "VirtIO"],
+            ["custom", "Custom (advanced settings)"]
+        ].forEach(function(data) {
+            if (data[0] === "virtio" && typeSelect.value === "cdrom") return;
+            var option = document.createElement("option");
+            option.value = data[0];
+            option.textContent = data[1];
+            connectionSelect.appendChild(option);
+        });
+        connectionSelect.value = selectedConnection;
+    }
+
+    updateConnectionOptions(qemuDiskConnectionFromConfig(disk, diskType));
+    advanced.hidden = connectionSelect.value !== "custom";
+    connectionSelect.addEventListener("change", function() {
+        advanced.hidden = connectionSelect.value !== "custom";
+    });
+
     var actions = document.createElement("div");
     actions.className = "qemu-disk-actions";
     var deleteImageLabel = document.createElement("label");
@@ -593,6 +735,16 @@ function qemuAddDiskRow(disk) {
             row.dataset.managedOwner = "";
             qemuPopulateDiskImages(row, selectedType, "", "");
             diskType = selectedType;
+            var connection = connectionSelect.value;
+            if (selectedType === "cdrom" && connection === "virtio") {
+                connection = "ide";
+            } else if (selectedType === "disk" && connection === "custom" &&
+                !disk.drive_interface && !disk.device_model &&
+                !disk.device_options && !disk.controller_device) {
+                connection = "virtio";
+            }
+            updateConnectionOptions(connection);
+            advanced.hidden = connectionSelect.value !== "custom";
         }
         updateImageFields();
         updateDeleteImageField();
@@ -601,13 +753,21 @@ function qemuAddDiskRow(disk) {
         var creatingNew = typeSelect.value === "disk" &&
             imageSelect.value === qemuCreateNewDiskValue;
         sizeLabel.hidden = !creatingNew;
-        formatLabel.hidden = !creatingNew;
+        formatLabel.hidden = typeSelect.value !== "disk" || !imageSelect.value;
     }
     typeSelect.addEventListener("change", updateType);
     imageSelect.addEventListener("change", function() {
         row.dataset.managed = "0";
         row.dataset.managedOwner = "";
         deleteImageInput.checked = false;
+        if (typeSelect.value === "disk") {
+            var selectedOption = imageSelect.options[imageSelect.selectedIndex];
+            if (imageSelect.value === qemuCreateNewDiskValue) {
+                formatSelect.value = "qcow2";
+            } else if (selectedOption && selectedOption.dataset.format) {
+                formatSelect.value = selectedOption.dataset.format;
+            }
+        }
         updateImageFields();
         updateDeleteImageField();
     });
@@ -1193,18 +1353,25 @@ function qemuSave(event) {
         var imagePath = imageSelect.value;
         var imageOption = imageSelect.options[imageSelect.selectedIndex];
         var deleteImage = diskRow.querySelector(".qemu-delete-disk-image").checked;
-        var driveSettings = {};
-        [
-            ["drive_interface", ".qemu-disk-interface"],
-            ["drive_id", ".qemu-disk-id"],
-            ["drive_options", ".qemu-disk-options"],
-            ["controller_device", ".qemu-disk-controller"],
-            ["device_model", ".qemu-disk-device-model"],
-            ["device_options", ".qemu-disk-device-options"]
-        ].forEach(function(setting) {
-            var value = diskRow.querySelector(setting[1]).value.trim();
-            if (value) driveSettings[setting[0]] = value;
-        });
+        var connection = diskRow.querySelector(".qemu-disk-connection").value;
+        var driveSettings;
+        if (connection === "custom") {
+            driveSettings = { connection: connection };
+            [
+                ["drive_interface", ".qemu-disk-interface"],
+                ["drive_id", ".qemu-disk-id"],
+                ["drive_options", ".qemu-disk-options"],
+                ["controller_device", ".qemu-disk-controller"],
+                ["device_model", ".qemu-disk-device-model"],
+                ["device_options", ".qemu-disk-device-options"]
+            ].forEach(function(setting) {
+                var value = diskRow.querySelector(setting[1]).value.trim();
+                if (value) driveSettings[setting[0]] = value;
+            });
+        } else {
+            driveSettings = qemuDiskConnectionSettings(
+                connection, diskType, diskImages.length);
+        }
         if (driveSettings.device_options && !driveSettings.device_model) {
             qemuSetStatus("Enter a drive device model when configuring device options.", true);
             return;
@@ -1250,7 +1417,10 @@ function qemuSave(event) {
             name: imageOption.dataset.name || imageOption.textContent,
             device: diskType === "cdrom" ? "cdrom" : "virtio",
             format: diskType === "cdrom" ? "raw" :
-                (imageOption.dataset.format || "raw")
+                (diskRow.querySelector(".qemu-disk-format").value ||
+                    imageOption.dataset.format ||
+                    qemuDiskFormatFromName(imageOption.dataset.name || imagePath) ||
+                    "raw")
         }, driveSettings);
         if (diskType === "disk" && diskRow.dataset.managed === "1") {
             disk.managed = 1;

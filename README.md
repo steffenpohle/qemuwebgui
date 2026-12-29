@@ -101,9 +101,13 @@ The disk directory must be writable by the application service account. The ISO
 directory must be readable. The application does not start when these
 directories are missing or do not have the required permissions.
 
-Expand **Advanced QEMU drive settings** on a drive to configure its `-drive`
-interface, ID, extra options, and optional controller/device. For example, set
-the interface to `none`, drive ID to `hd0`, controller device to
+Each drive has a **Connection / driver** selector for IDE/ATA, SATA, SCSI, USB,
+or VirtIO (disks only). The image selector remains available for both disk
+images and CD-ROM ISO images. The disk image format defaults from its filename
+extension and can be overridden in the **Image format** selector. Choose
+**Custom (advanced settings)** to enter QEMU's `-drive` interface, ID, extra
+options, and optional controller/device manually. For example, set the
+interface to `none`, drive ID to `hd0`, controller device to
 `virtio-scsi-pci,id=scsi0`, device model to `scsi-hd`, and device options to
 `drive=hd0,bus=scsi0.0` to produce the matching QEMU controller, drive, and
 device arguments. Enter QEMU properties only, without `-drive` or `-device`

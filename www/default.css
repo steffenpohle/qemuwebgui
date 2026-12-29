@@ -589,8 +589,9 @@ body.vnc-viewer {
 }
 
 .qemu-disk-row {
-  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 2fr)
-    minmax(130px, 0.8fr) minmax(110px, 0.8fr) auto;
+  grid-template-columns: minmax(100px, 0.75fr) minmax(130px, 0.85fr)
+    minmax(150px, 1.4fr) minmax(130px, 0.8fr)
+    minmax(110px, 0.7fr) auto;
 }
 
 .qemu-disk-advanced {
@@ -619,6 +620,16 @@ body.vnc-viewer {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+@media (max-width: 1100px) {
+  .qemu-disk-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .qemu-disk-actions {
+    grid-column: 1 / -1;
+  }
 }
 
 .qemu-disk-actions .qemu-delete-disk-image-label {
