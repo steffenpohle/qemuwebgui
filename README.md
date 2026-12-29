@@ -19,7 +19,10 @@ Required libraries:
 - Create, edit, start, and stop QEMU virtual machines.
 - Clone virtual machines with independent copies of their virtual disks and an
   option to retain the source MAC addresses.
-- Support for x86-64 and AArch64 virtual machines.
+- VM target architectures are discovered from executable `qemu-system-*`
+  binaries installed in `/usr/bin`.
+- Select a machine type for each architecture from QEMU's available options,
+  with the default machine listed first and descriptions shown.
 - Configure CPU cores, memory, KVM acceleration, and display options.
 - VNC displays for local or remote access, with optional password protection.
 - Open an interactive browser VNC viewer for running VMs.
@@ -71,8 +74,7 @@ Build the application with:
 
 Runtime requirements include:
 
-- QEMU: `qemu-system-x86_64` for x86-64 VMs
-- QEMU: `qemu-system-aarch64` for AArch64 VMs
+- QEMU system emulator binaries in `/usr/bin` for the VM architectures you use
 - `qemu-img` for creating and resizing disk images
 - Optional VDE support: `vdeswitch`, `vde_plug`, and `vde_plug2tap`
 - Optional SSH/VDE tunnel support: `ssh`, `ssh-keygen`, `ssh-keyscan`, `dpipe`, and `vde_plug`

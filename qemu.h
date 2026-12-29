@@ -163,6 +163,8 @@ bool SetQEMUs(JSONParse *qemuConfig);
 bool ControlQEMU(const std::string& name, bool start);
 void StartQEMUsOnApplicationStart();
 void MonitorQEMUs();
+bool GetQEMUArchitectures(JSONParse *response);
+bool GetQEMUMachines(const std::string& architecture, JSONParse *response);
 bool GetQEMUImages(JSONParse *response);
 bool GetQEMUDiskImages(JSONParse *response);
 bool GetQEMUISOImages(JSONParse *response);

@@ -6,6 +6,7 @@ var qemuSelectedName = "";
 var qemuImagesToDelete = [];
 var qemuSaveInProgress = false;
 var qemuCloneInProgress = false;
+var qemuMachineLoadId = 0;
 var qemuCreateNewDiskValue = "__create_new_disk__";
 
 function qemuSetStatus(message, isError) {
@@ -870,20 +871,134 @@ function qemuUpdateDisplayFields() {
 }
 
 function qemuShowEditor(machine) {
+    qemuRequest("get/qemu/architectures", {}, function(response) {
+        qemuPopulateEditor(machine, response.architectures);
+    });
+}
+
+function qemuUpdateMachineDescription() {
+    var select = document.getElementById("qemu-machine");
+    var selected = select.options[select.selectedIndex];
+    document.getElementById("qemu-machine-description").textContent =
+        selected ? selected.dataset.description || "" : "";
+}
+
+function qemuLoadMachineOptions(architecture, preferredMachine) {
+    var select = document.getElementById("qemu-machine");
+    var description = document.getElementById("qemu-machine-description");
+    var loadId = ++qemuMachineLoadId;
+    select.replaceChildren();
+    select.disabled = true;
+    description.textContent = "";
+    if (!architecture) {
+        var chooseArchitecture = document.createElement("option");
+        chooseArchitecture.value = "";
+        chooseArchitecture.textContent = "Select an architecture first";
+        select.appendChild(chooseArchitecture);
+        return;
+    }
+    var loading = document.createElement("option");
+    loading.value = "";
+    loading.textContent = "Loading machine types...";
+    select.appendChild(loading);
+
+    function addOption(machineName, machineDescription, isDefault) {
+        var option = document.createElement("option");
+        option.value = machineName;
+        option.dataset.description = machineDescription +
+            (isDefault ? " (default)" : "");
+        option.textContent = machineName + " - " + option.dataset.description;
+        select.appendChild(option);
+    }
+
+    function addConfiguredMachine() {
+        if (preferredMachine && !Array.prototype.some.call(
+            select.options, function(option) {
+                return option.value === preferredMachine;
+            })) {
+            addOption(preferredMachine,
+                "Configured machine type is not available", false);
+        }
+    }
+
+    qemuRequest("get/qemu/machines", { architecture: architecture }, function(response) {
+        if (loadId !== qemuMachineLoadId ||
+            document.getElementById("qemu-architecture").value !== architecture) return;
+        select.replaceChildren();
+        var machines = Array.isArray(response.machines) ? response.machines : [];
+        machines.forEach(function(machine) {
+            if (!machine || !machine.name) return;
+            addOption(machine.name, machine.description || "",
+                !!machine.isDefault);
+        });
+        addConfiguredMachine();
+        if (select.options.length === 0) {
+            var unavailable = document.createElement("option");
+            unavailable.value = "";
+            unavailable.textContent = "No machine types are available";
+            select.appendChild(unavailable);
+        }
+        select.disabled = select.options.length === 0 ||
+            (select.options.length === 1 && !select.options[0].value);
+        select.value = preferredMachine &&
+            Array.prototype.some.call(select.options, function(option) {
+                return option.value === preferredMachine;
+            }) ? preferredMachine : (select.options[0].value || "");
+        qemuUpdateMachineDescription();
+    }, function() {
+        if (loadId !== qemuMachineLoadId ||
+            document.getElementById("qemu-architecture").value !== architecture) return;
+        select.replaceChildren();
+        addConfiguredMachine();
+        if (select.options.length === 0) {
+            var unavailable = document.createElement("option");
+            unavailable.value = "";
+            unavailable.textContent = "Could not load machine types";
+            select.appendChild(unavailable);
+        } else {
+            select.disabled = false;
+            select.value = preferredMachine;
+        }
+        qemuUpdateMachineDescription();
+        description.textContent += (description.textContent ? " " : "") +
+            "Could not load available machine types for this architecture.";
+    });
+}
+
+function qemuPopulateEditor(machine, architectures) {
     var config = machine && machine.config ? machine.config : {};
     var architectureSelect = document.getElementById("qemu-architecture");
     var architecture = qemuArchitecture(config);
-    if (!Array.prototype.some.call(architectureSelect.options, function(option) {
+    architectureSelect.replaceChildren();
+    (Array.isArray(architectures) ? architectures : []).forEach(function(item) {
+        var option = document.createElement("option");
+        option.value = item;
+        option.textContent = item;
+        architectureSelect.appendChild(option);
+    });
+    if (machine && !Array.prototype.some.call(architectureSelect.options, function(option) {
         return option.value === architecture;
     })) {
         var configuredArchitecture = document.createElement("option");
         configuredArchitecture.value = architecture;
-        configuredArchitecture.textContent = architecture + " (configured)";
+        configuredArchitecture.textContent = architecture + " (configured, not installed)";
         architectureSelect.appendChild(configuredArchitecture);
+    }
+    if (architectureSelect.options.length === 0) {
+        var unavailableArchitecture = document.createElement("option");
+        unavailableArchitecture.value = "";
+        unavailableArchitecture.textContent =
+            "No executable QEMU system binaries found in /usr/bin";
+        architectureSelect.appendChild(unavailableArchitecture);
     }
     document.getElementById("qemu-original-name").value = machine ? machine.name : "";
     document.getElementById("qemu-name").value = config.name || "";
-    architectureSelect.value = architecture;
+    architectureSelect.value = machine
+        ? architecture
+        : (Array.prototype.some.call(architectureSelect.options, function(option) {
+            return option.value === "x86_64";
+        }) ? "x86_64" : (architectureSelect.options[0].value || ""));
+    qemuLoadMachineOptions(architectureSelect.value, config.machine || "");
     document.getElementById("qemu-cores").value = config.cores || 2;
     var memoryValue = config.memory || 2048;
     document.getElementById("qemu-memory").value = memoryValue;
@@ -1173,12 +1288,18 @@ function qemuSave(event) {
     var current = originalName ? qemuFind(originalName) : null;
     var config = Object.assign({}, current && current.config ? current.config : {});
     var selectedArchitecture = document.getElementById("qemu-architecture").value;
+    var selectedMachine = document.getElementById("qemu-machine").value;
+    if (!selectedMachine) {
+        qemuSetStatus("Select a machine type for the selected architecture.", true);
+        return;
+    }
     if (current && qemuArchitecture(current.config) !== selectedArchitecture) {
         delete config.cmd;
     }
     delete config.videodev;
     config.name = name;
     config.architecture = selectedArchitecture;
+    config.machine = selectedMachine;
     config.cores = cores;
     config.memory = memory;
     config.kvm_enabled =
@@ -1323,6 +1444,11 @@ $(document).ready(function() {
     document.getElementById("qemu-memory").addEventListener("input", function() {
         document.getElementById("qemu-memory-preset").value = "";
     });
+    document.getElementById("qemu-architecture").addEventListener("change", function() {
+        qemuLoadMachineOptions(this.value, "");
+    });
+    document.getElementById("qemu-machine").addEventListener("change",
+        qemuUpdateMachineDescription);
     document.getElementById("qemu-display").addEventListener("change", qemuUpdateDisplayFields);
     document.getElementById("qemu-form").addEventListener("submit", qemuSave);
     qemuLoad(false, true);

@@ -83,6 +83,36 @@ int MyWebServer::API_GetQEMUs(WebRequestBuffer *rqbuffer,
     return 1;
 }
 
+int MyWebServer::API_GetQEMUArchitectures(WebRequestBuffer *rqbuffer,
+                                         WebServerClient *webclient) {
+    JSONParse response;
+    if (GetQEMUArchitectures(&response)) {
+        response.AddObject("result", "success");
+    } else {
+        response.AddObject("result", "error");
+        addJsonString(response, "message",
+            "Could not scan /usr/bin for executable QEMU system binaries.");
+    }
+    if (webclient->SendResponseData(rqbuffer, response.ToString(), "") != 1) return 0;
+    return 1;
+}
+
+int MyWebServer::API_GetQEMUMachines(WebRequestBuffer *rqbuffer,
+                                    WebServerClient *webclient, JSONParse *jp) {
+    JSONParse response;
+    std::string architecture;
+    if (jp != nullptr && jp->GetValueString("architecture", &architecture) &&
+        GetQEMUMachines(architecture, &response)) {
+        response.AddObject("result", "success");
+    } else {
+        response.AddObject("result", "error");
+        addJsonString(response, "message",
+            "Could not load QEMU machine types for the selected architecture.");
+    }
+    if (webclient->SendResponseData(rqbuffer, response.ToString(), "") != 1) return 0;
+    return 1;
+}
+
 int MyWebServer::API_SetQEMUs(WebRequestBuffer *rqbuffer,
                               WebServerClient *webclient, JSONParse *jp) {
     JSONParse response;

@@ -12,6 +12,10 @@ ToDo:
 
 ChangeLog:
 ===========
+2026-12-29:
+- added machine parameter to qemu
+- scan for aviable qemu-system-* emulations
+
 2026-12-28:
 - fixed some UI issues with predefined numbers (QEMU: memory, disk size)
 

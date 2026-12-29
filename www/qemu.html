@@ -62,10 +62,15 @@
                             <input id="qemu-name" type="text" required maxlength="128">
                         </label>
                         <label for="qemu-architecture">Target architecture
-                            <select id="qemu-architecture">
-                                <option value="x86_64">x86_64</option>
-                                <option value="aarch64">ARM 64-bit (aarch64)</option>
+                            <select id="qemu-architecture" required>
+                                <option value="">Loading installed architectures...</option>
                             </select>
+                        </label>
+                        <label for="qemu-machine">Machine
+                            <select id="qemu-machine" required disabled>
+                                <option value="">Select an architecture first</option>
+                            </select>
+                            <small id="qemu-machine-description" aria-live="polite"></small>
                         </label>
                         <label for="qemu-cores">Number of cores
                             <input id="qemu-cores" type="number" min="1" max="256" step="1" required>

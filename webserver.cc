@@ -209,6 +209,14 @@ int MyWebServer::HandleRequest (WebRequestBuffer *requestbuffer, WebServerClient
         API_GetQEMUs(requestbuffer, webclient);
     }
 
+    else if (request.compare("/get/qemu/architectures") == 0) {
+        API_GetQEMUArchitectures(requestbuffer, webclient);
+    }
+
+    else if (request.compare("/get/qemu/machines") == 0) {
+        API_GetQEMUMachines(requestbuffer, webclient, &jp);
+    }
+
     else if (request.compare("/get/qemu/images") == 0) {
         API_GetQEMUImages(requestbuffer, webclient);
     }

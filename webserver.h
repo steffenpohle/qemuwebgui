@@ -36,6 +36,10 @@ class MyWebServer : public WebServer {
                                      WebServerClient *webclient,
                                      JSONParse *jp, bool start);
         int API_GetQEMUs(WebRequestBuffer *rqbuffer, WebServerClient *webclient);
+        int API_GetQEMUArchitectures(WebRequestBuffer *rqbuffer,
+                                     WebServerClient *webclient);
+        int API_GetQEMUMachines(WebRequestBuffer *rqbuffer,
+                                WebServerClient *webclient, JSONParse *jp);
         int API_SetQEMUs(WebRequestBuffer *rqbuffer, WebServerClient *webclient,
                          JSONParse *jp);
         int API_ControlQEMU(WebRequestBuffer *rqbuffer, WebServerClient *webclient,

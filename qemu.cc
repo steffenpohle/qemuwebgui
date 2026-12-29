@@ -178,6 +178,42 @@ bool isSafeName(const std::string& value) {
     return true;
 }
 
+std::string jsonStringValue(const std::string& value) {
+    static const char hex[] = "0123456789abcdef";
+    std::string escaped = "\"";
+    for (std::string::const_iterator character = value.begin();
+         character != value.end(); ++character) {
+        const unsigned char byte = static_cast<unsigned char>(*character);
+        switch (byte) {
+            case '"': escaped += "\\\""; break;
+            case '\\': escaped += "\\\\"; break;
+            case '\b': escaped += "\\b"; break;
+            case '\f': escaped += "\\f"; break;
+            case '\n': escaped += "\\n"; break;
+            case '\r': escaped += "\\r"; break;
+            case '\t': escaped += "\\t"; break;
+            default:
+                if (byte < 0x20) {
+                    escaped += "\\u00";
+                    escaped += hex[byte >> 4];
+                    escaped += hex[byte & 0x0f];
+                } else {
+                    escaped += static_cast<char>(byte);
+                }
+                break;
+        }
+    }
+    escaped += '"';
+    return escaped;
+}
+
+void addJsonString(JSONParse& object, const std::string& name,
+                   const std::string& value) {
+    JSONElement element;
+    element.SetObject(name, jsonStringValue(value));
+    object.AddObject(element);
+}
+
 bool hasArray(JSONParse *json, const std::string& arrayName) {
     const std::list<JSONElement> elements = json->GetElements();
     for (std::list<JSONElement>::const_iterator element = elements.begin();
@@ -1299,6 +1335,12 @@ std::string QEMU::GenerateQEMUArgs() {
     appendArgument(arguments, "-name");
     appendArgument(arguments, name);
 
+    std::string machine;
+    if (config.GetValueString("machine", &machine) && !machine.empty()) {
+        appendArgument(arguments, "-machine");
+        appendArgument(arguments, machine);
+    }
+
     int value = 0;
     if (config.GetValueInt("memory", &value) && value > 0) {
         appendArgument(arguments, "-m");
@@ -1472,6 +1514,130 @@ bool GetQEMUImages(JSONParse *response) {
     response->Clear();
     response->AddObject(disks);
     response->AddObject(isos);
+    return true;
+}
+
+bool GetQEMUArchitectures(JSONParse *response) {
+    if (response == nullptr) return false;
+    DIR *handle = opendir("/usr/bin");
+    if (handle == nullptr) return false;
+
+    const std::string prefix = "qemu-system-";
+    std::vector<std::string> architectures;
+    struct dirent *entry;
+    while ((entry = readdir(handle)) != nullptr) {
+        const std::string name(entry->d_name);
+        if (name.compare(0, prefix.size(), prefix) != 0) continue;
+        const std::string architecture = name.substr(prefix.size());
+        if (!isSafeName(architecture)) continue;
+
+        const std::string path = "/usr/bin/" + name;
+        struct stat info;
+        if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+            access(path.c_str(), X_OK) != 0) continue;
+        architectures.push_back(architecture);
+    }
+    closedir(handle);
+    std::sort(architectures.begin(), architectures.end());
+    architectures.erase(std::unique(architectures.begin(), architectures.end()),
+                        architectures.end());
+
+    JSONElement result;
+    result.SetArray("architectures");
+    for (std::vector<std::string>::const_iterator architecture =
+             architectures.begin();
+         architecture != architectures.end(); ++architecture) {
+        result.SetAddArrayEscaped("architectures", "\"" + *architecture + "\"");
+    }
+    response->Clear();
+    response->AddObject(result);
+    return true;
+}
+
+bool GetQEMUMachines(const std::string& architecture, JSONParse *response) {
+    if (response == nullptr || !isSafeName(architecture)) return false;
+    const std::string command = "/usr/bin/qemu-system-" + architecture;
+    struct stat info;
+    if (stat(command.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+        access(command.c_str(), X_OK) != 0) return false;
+
+    RunApp scanner;
+    if (!scanner.Run(command, "-machine help")) return false;
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (scanner.IsRunning() &&
+           std::chrono::steady_clock::now() < deadline) {
+        scanner.GetStdOutBuffer();
+        scanner.GetStdErrBuffer();
+        usleep(10000);
+    }
+    if (scanner.IsRunning()) {
+        scanner.Terminate(1);
+        return false;
+    }
+    Buffer output = scanner.GetStdOutBuffer();
+    scanner.GetStdErrBuffer();
+    if (scanner.GetExitCode() != 0 || output.getSize() == 0) return false;
+
+    struct MachineOption {
+        std::string name;
+        std::string description;
+        bool isDefault;
+    };
+    std::vector<MachineOption> machines;
+    const std::string machineHelp(output.getData(), output.getSize());
+    std::istringstream lines(machineHelp);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line[line.size() - 1] == '\r') line.erase(line.size() - 1);
+        std::string::size_type first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        line.erase(0, first);
+        if (line.compare(0, 18, "Supported machines") == 0) continue;
+
+        const std::string::size_type separator = line.find_first_of(" \t");
+        MachineOption machine;
+        machine.name = separator == std::string::npos
+            ? line : line.substr(0, separator);
+        if (separator != std::string::npos) {
+            const std::string::size_type descriptionStart =
+                line.find_first_not_of(" \t", separator);
+            machine.description = descriptionStart == std::string::npos
+                ? "" : line.substr(descriptionStart);
+        }
+        machine.isDefault = false;
+        const std::string defaultMarker = "(default)";
+        const std::string::size_type marker =
+            machine.description.rfind(defaultMarker);
+        if (marker != std::string::npos &&
+            machine.description.find_first_not_of(" \t",
+                marker + defaultMarker.size()) == std::string::npos) {
+            machine.isDefault = true;
+            machine.description.erase(marker);
+            while (!machine.description.empty() &&
+                   std::isspace(static_cast<unsigned char>(
+                       machine.description[machine.description.size() - 1]))) {
+                machine.description.erase(machine.description.size() - 1);
+            }
+        }
+        machines.push_back(machine);
+    }
+    if (machines.empty()) return false;
+    std::stable_partition(machines.begin(), machines.end(),
+        [](const MachineOption& machine) { return machine.isDefault; });
+
+    JSONElement result;
+    result.SetArray("machines");
+    for (std::vector<MachineOption>::const_iterator machine = machines.begin();
+         machine != machines.end(); ++machine) {
+        JSONParse machineInfo;
+        addJsonString(machineInfo, "name", machine->name);
+        addJsonString(machineInfo, "description", machine->description);
+        machineInfo.AddObject("isDefault", machine->isDefault ? 1 : 0);
+        result.SetAddArrayEscaped("machines", machineInfo.ToString());
+    }
+    response->Clear();
+    response->AddObject(result);
     return true;
 }
 
